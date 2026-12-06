@@ -6,3 +6,5 @@ settings.json
 docs/api/
 .claude/
 *.log
+looks/
+luts/

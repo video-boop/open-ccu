@@ -13,6 +13,8 @@ export const WATCHED = [
   '/colorCorrection/lift', '/colorCorrection/gamma', '/colorCorrection/gain', '/colorCorrection/offset',
   '/colorCorrection/contrast', '/colorCorrection/color', '/colorCorrection/lumaContribution',
   '/presets', '/presets/active', '/media/workingset',
+  '/monitoring/LCD/displayLUT', '/monitoring/MainSDI/displayLUT', '/monitoring/FrontUSBC/displayLUT', '/monitoring/Stream/displayLUT',
+  '/monitoring/HDMI/displayLUT', '/monitoring/ViewFinder/displayLUT',
 ];
 
 // Read once over HTTP: ranges and choices for the controls.
@@ -48,6 +50,13 @@ export class RestCamera extends EventEmitter {
     if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}`);
     const text = await res.text();
     return text ? JSON.parse(text) : null;
+  }
+
+  // Binary transfers (camera preset .cset files).
+  async requestRaw(method, path, { body, headers = {} } = {}) {
+    const res = await fetch(this.base + path, { method, headers, body, signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw Object.assign(new Error(`${method} ${path} -> ${res.status}`), { status: res.status === 404 ? 404 : 502 });
+    return Buffer.from(await res.arrayBuffer());
   }
 
   async loadCapabilities() {

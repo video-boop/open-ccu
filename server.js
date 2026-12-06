@@ -7,6 +7,7 @@ import { join, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Registry } from './src/registry.js';
 import { AtemLink } from './src/atem.js';
+import { createLibrary } from './src/library.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -66,6 +67,7 @@ registry.on('change', ({ id, connected }) => { if (connected) { lastTally.delete
 registry.on('change', (delta) => broadcast('change', delta));
 registry.on('list', () => broadcast('list', registry.list()));
 if (settings.atem?.host) atem.connect(settings.atem.host);
+const library = createLibrary(ROOT, registry, (kind) => broadcast('library', { kind }));
 
 // ---------- requests ----------
 async function control(id, method, path, body) {
@@ -87,6 +89,7 @@ const server = createServer(async (req, res) => {
       req.on('close', () => clients.delete(res));
       return;
     }
+    if (await library(req, res, p)) return;
     if (p === '/api/cameras' && req.method === 'GET') return send(res, 200, registry.list());
     if (p === '/api/cameras' && req.method === 'POST') return send(res, 201, registry.describe(registry.add(await readBody(req))));
 

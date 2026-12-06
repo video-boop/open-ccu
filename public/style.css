@@ -198,3 +198,22 @@ button.pgm.live { background: linear-gradient(#ff6060, #c41c1c); color: #fff; bo
 .presets.storing .key.preset { color: #ffb3b3; box-shadow: 0 0 0 1px #ff3b3b88 inset, 0 2px 0 #0009; }
 .preset-title { margin-bottom: 6px; text-align: left; }
 .presets.storing + .keys, .panel:has(.storing) .preset-title { color: var(--red); }
+
+/* ---------- LUTs and looks ---------- */
+.file-btn {
+  cursor: pointer; padding: 4px 9px; border-radius: 4px; border: 1px solid #111;
+  background: linear-gradient(#383c42, #2a2d32); box-shadow: 0 1px 0 #4a4f56 inset, 0 1px 2px #0008;
+}
+.file-btn:hover { filter: brightness(1.15); }
+.preview .lut-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: none; }
+.preview.graded .lut-canvas { display: block; }
+.preview.graded video { opacity: 0; }
+.preview .lut-sel { left: auto; right: 4px; max-width: 45%; }
+.preview select:first-of-type { max-width: 50%; }
+.lut-badge { position: absolute; top: 4px; left: 4px; font: 700 9px/1 var(--mono); color: var(--accent); background: #000a; padding: 2px 4px; border-radius: 3px; }
+.lut-badge:empty { display: none; }
+.looks .keys { flex-wrap: wrap; }
+.looks .keys .key { flex: 1 0 28%; min-height: 24px; }
+.look-row { display: flex; gap: 4px; align-items: stretch; }
+.look-row select { flex: 1; min-width: 0; font-size: 11px; }
+.look-row .key { flex: 0 0 auto; padding: 0 7px; min-height: 26px; }

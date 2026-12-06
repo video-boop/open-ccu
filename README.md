@@ -31,6 +31,10 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 - **ATEM:** live program and preview including keyers. Tally is sent to the cameras' own tally lights. PVW and PGM per camera, plus CUT and AUTO.
 - **Video:** a preview from each camera's USB webcam output, and a large multiview (for example the ATEM's multiview over USB).
 - **PTZ strip:** joystick (pan/tilt), spring-loaded zoom rocker, speed, focus near/far, autofocus and one-push, 16 presets with STORE mode, HOME, colour temperature and one-push white balance, standby. Recalling a preset on a camera that is live asks first. Presets 90–99 are blocked (PTZOptics uses them for menu functions).
+- **LUTs and looks:**
+  - **Display LUT keys** per output (LCD, SDI, HDMI, USB, VF, stream) on Blackmagic network cameras. They follow LINK.
+  - **Look library:** save the camera's current settings as a camera preset (SAVE), copy it into Open CCU (→LIB), or import `.cset` files. Then **Apply to linked** to load it on every linked camera. You're asked first, with a warning if a camera is live.
+  - **Viewing LUTs:** import `.cube` files and pick one per preview. It's drawn in the browser with WebGL2, so it changes only what you see, never the camera output.
 - **Live sync:** changes made on the camera itself show up in the panel.
 
 ## Supported hardware
@@ -61,6 +65,8 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | `src/drivers/visca.js` | PTZ driver (VISCA over TCP / Sony VISCA over IP) |
 | `src/protocol/visca.js` | VISCA command builder and reply parser |
 | `src/atem.js` | ATEM link: tally and switching |
+| `src/library.js` | Look library (.cset) and viewing LUTs (.cube), stored in `looks/` and `luts/` |
+| `public/lut.js` | .cube parser and WebGL2 LUT renderer for previews |
 | `public/` | The panel (plain HTML/CSS/JS, no build step) |
 | `test/` | Protocol tests (`npm test`) |
 | `tools/mockcam.mjs`, `tools/mockptz.mjs` | Fake Blackmagic and PTZ cameras for developing without hardware |

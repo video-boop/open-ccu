@@ -88,7 +88,8 @@ Status: ✅ built · 🧪 built, not yet tested on hardware · 🔜 next · 📋
 | Full shading: lift, gamma, gain, offset (master + RGB), contrast, pivot, saturation, hue, luma mix | ✅ |
 | Lens iris, focus and zoom, plus one-push autofocus, when the lens reports them | ✅ |
 | Gang cameras and copy shading from one camera to others | ✅ |
-| Camera-side presets (recall and save) | 📋 |
+| Camera presets: recall, save on camera, copy to a look library, apply a look to linked cameras | 🧪 tested against the fake camera |
+| Display LUT on/off per output (LCD, SDI, HDMI, USB, VF, stream) | 🧪 tested against the fake camera |
 | ND filter (URSA Broadcast G2, Pocket 6K Pro/G2) | 🧪 |
 
 ### 4.2 Switcher and tally
@@ -107,6 +108,7 @@ Status: ✅ built · 🧪 built, not yet tested on hardware · 🔜 next · 📋
 | Multiview panel | 🧪 |
 | NDI preview (PTZOptics, BirdDog, Canon, Panasonic) through a small NDI-to-browser bridge | 📋 |
 | RTSP/SRT preview for PTZ cameras | 📋 |
+| Viewing LUTs (.cube) on previews, in the browser (WebGL2) | ✅ tested with a stand-in video feed |
 | False color, zebras, waveform and vectorscope overlays on previews | 📋 |
 
 ### 4.4 Operation
@@ -206,8 +208,8 @@ Network and Bluetooth drivers, shading panel, ganging, USB preview, ATEM tally a
 
 | Camera | What's possible | Approach |
 |---|---|---|
-| Blackmagic PYXIS / Cinema / URSA / Studio (REST) | The REST API turns the display LUT **on or off** per output (`/monitoring/{LCD,MainSDI,FrontUSBC,Stream}/displayLUT`). It doesn't list, choose or upload LUT files. **Camera presets (.cset) can be uploaded and recalled** (`POST /presets`, `PUT /presets/active`). | Per-output LUT on/off keys on the strip. A "look library": save a preset on a camera with the LUT chosen, store the .cset in Open CCU, then push and recall it on any camera. Whether a .cset carries the LUT file itself, or only which LUT is selected, still needs testing on hardware. |
+| Blackmagic PYXIS / Cinema / URSA / Studio (REST) | The REST API turns the display LUT **on or off** per output (`/monitoring/{LCD,MainSDI,FrontUSBC,Stream}/displayLUT`). It doesn't list, choose or upload LUT files. **Camera presets (.cset) can be uploaded and recalled** (`POST /presets`, `PUT /presets/active`). | Per-output LUT on/off keys on the strip. A "look library": save a preset on a camera with the LUT chosen, store the .cset in Open CCU, then push and recall it on any camera. **Built.** Whether a .cset carries the LUT file itself, or only which LUT is selected, still needs testing on hardware. |
 | Blackmagic Pocket (Bluetooth) | The protocol has no LUT commands beyond display settings. | Not feasible over Bluetooth. |
 | PTZOptics / Sony / most VISCA | No user 3D LUTs. Picture profiles, gamma and color matrix exist on some models. | Map them to "looks" where the camera supports them. |
 | Panasonic AW-UE / Canon CR-N700 | Scene files and custom picture settings; some support loading over the network. | Revisit with each driver. |
-| **Any camera: viewing LUT** | Apply a `.cube` LUT to the panel's video preview in the browser (WebGL). It changes only what operators see, not the camera output. | Fully feasible. A good fit for checking a log signal on a flat-profile camera. |
+| **Any camera: viewing LUT** | Apply a `.cube` LUT to the panel's video preview in the browser (WebGL). It changes only what operators see, not the camera output. | **Built.** A good fit for checking a log signal on a flat-profile camera. |

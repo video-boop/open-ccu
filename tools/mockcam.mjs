@@ -16,7 +16,12 @@ const state = {
   '/colorCorrection/offset': { red: 0, green: 0, blue: 0, luma: 0 },
   '/colorCorrection/contrast': { adjust: 1, pivot: 0.5 }, '/colorCorrection/color': { hue: 0, saturation: 1 },
   '/colorCorrection/lumaContribution': { lumaContribution: 1 },
+  '/monitoring/LCD/displayLUT': { enabled: true }, '/monitoring/MainSDI/displayLUT': { enabled: false },
+  '/monitoring/FrontUSBC/displayLUT': { enabled: false },
+  '/presets': { presets: ['Interview.cset'] }, '/presets/active': { preset: 'default' },
 };
+const presetFiles = { 'Interview.cset': Buffer.from('<preset name="Interview"/>') };
+const emit = (p) => { for (const so of sockets) so.write(frame({ type: 'event', data: { action: 'propertyValueChanged', property: p, value: state[p] } })); };
 const caps = {
   '/system/product': { productName: name },
   '/video/supportedISOs': { supportedISOs: [100, 200, 400, 800, 1600, 3200, 6400] },
@@ -39,6 +44,24 @@ const unmask = (buf) => {
 
 const server = createServer(async (req, res) => {
   const path = req.url.replace('/control/api/v1', '');
+  // Camera preset files (.cset)
+  const pm = decodeURIComponent(path).match(/^\/presets\/(.+\.cset)$/);
+  if (pm) {
+    if (req.method === 'GET') { const b = presetFiles[pm[1]]; res.writeHead(b ? 200 : 404); return res.end(b || ''); }
+    if (req.method === 'PUT') {
+      presetFiles[pm[1]] = Buffer.from(`<preset name="${pm[1]}" iso="${state['/video/iso'].iso}"/>`);
+      state['/presets'] = { presets: Object.keys(presetFiles) }; emit('/presets'); res.writeHead(204); return res.end();
+    }
+  }
+  if (path === '/presets' && req.method === 'POST') {
+    const name = (req.headers['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1];
+    if (!name) { res.writeHead(400); return res.end(); }
+    const chunks = []; for await (const c of req) chunks.push(c);
+    presetFiles[name] = Buffer.concat(chunks);
+    state['/presets'] = { presets: Object.keys(presetFiles) }; emit('/presets');
+    console.log(`preset uploaded: ${name} (${presetFiles[name].length} bytes)`);
+    res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ presetAdded: name.replace(/\.cset$/, '') }));
+  }
   if (req.method === 'GET') {
     const v = state[path] ?? caps[path];
     res.writeHead(v ? 200 : 404, { 'Content-Type': 'application/json' });

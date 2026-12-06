@@ -1,3 +1,4 @@
+import { parseCube, attachLut } from './lut.js';
 // Open CCU panel. Each camera is drawn as a remote control panel (RCP) strip.
 // Every control maps to one camera API path and one field of its JSON body.
 const cams = new Map();        // id -> camera JSON from the server
@@ -173,7 +174,126 @@ function previewEl(cam) {
     attach(el, e.target.value, (err) => { hint.textContent = `Can't open: ${err.message}`; });
   } }, ...deviceOptions(chosen));
   attach(el, chosen, (err) => { hint.textContent = `Can't open: ${err.message}`; });
-  return $('div', { class: 'preview' }, el, hint, sel);
+
+  // Viewing LUT: drawn over the video in the browser only.
+  const canvas = $('canvas', { class: 'lut-canvas' });
+  const wrap = $('div', { class: 'preview' }, el, canvas, hint, sel);
+  let handle = null;
+  const applyLut = async () => {
+    handle?.stop();
+    handle = null;
+    const name = previewLut[cam.id];
+    wrap.classList.toggle('graded', !!name);
+    badge.textContent = name ? `LUT: ${name.replace(/\.cube$/i, '')}` : '';
+    if (!name) return;
+    try {
+      handle = attachLut(el, canvas, await loadLut(name));
+    } catch (e) {
+      wrap.classList.remove('graded');
+      badge.textContent = `LUT error: ${e.message}`;
+    }
+  };
+  const badge = $('div', { class: 'lut-badge' });
+  const lutSel = $('select', { class: 'lut-sel', title: 'Viewing LUT (changes only this preview, not the camera)', onchange: (e) => {
+    if (e.target.value) previewLut[cam.id] = e.target.value; else delete previewLut[cam.id];
+    localStorage.setItem('previewLut', JSON.stringify(previewLut));
+    applyLut();
+  } }, $('option', { value: '' }, 'No LUT'),
+  ...library.luts.map((l) => $('option', { value: l.name, selected: l.name === previewLut[cam.id] }, l.name.replace(/\.cube$/i, ''))));
+  wrap.append(badge, lutSel);
+  applyLut();
+  return wrap;
+}
+
+// ---------- LUT and look library ----------
+const library = { looks: [], luts: [] };
+const previewLut = JSON.parse(localStorage.getItem('previewLut') || '{}'); // camId -> .cube name
+const lutCache = new Map(); // name -> Promise<parsed LUT>
+
+function loadLut(name) {
+  if (!lutCache.has(name)) {
+    const p = fetch(`/api/luts/${encodeURIComponent(name)}`)
+      .then((r) => { if (!r.ok) throw new Error(`can't load ${name}`); return r.text(); })
+      .then(parseCube);
+    p.catch(() => lutCache.delete(name));
+    lutCache.set(name, p);
+  }
+  return lutCache.get(name);
+}
+
+async function refreshLibrary(kind) {
+  for (const k of kind ? [kind] : ['looks', 'luts']) {
+    library[k] = await api('GET', `/api/${k}`).catch(() => []);
+    if (k === 'luts') lutCache.clear();
+  }
+  const src = document.getElementById('look-src');
+  src.replaceChildren(...(library.looks.length
+    ? library.looks.map((l) => $('option', { value: l.name }, l.name.replace(/\.cset$/i, '')))
+    : [$('option', { value: '' }, 'No looks yet')]));
+  if (!kind || kind === 'luts') renderAll();
+}
+
+document.getElementById('lib-import').addEventListener('change', async (e) => {
+  for (const file of e.target.files) {
+    const kind = /\.cube$/i.test(file.name) ? 'luts' : /\.cset$/i.test(file.name) ? 'looks' : null;
+    if (!kind) { alert(`${file.name}: only .cube (viewing LUT) and .cset (camera look) files`); continue; }
+    await fetch(`/api/${kind}`, { method: 'POST', headers: { 'X-Filename': encodeURIComponent(file.name) }, body: file })
+      .then(async (r) => { if (!r.ok) throw new Error((await r.json()).error); })
+      .catch((err) => alert(`${file.name}: ${err.message}`));
+  }
+  e.target.value = '';
+});
+
+document.getElementById('look-apply').addEventListener('click', async () => {
+  const name = document.getElementById('look-src').value;
+  const targets = [...ganged].map((id) => cams.get(id)).filter((c) => c && c.type === 'rest');
+  if (!name) return alert('Import or capture a look first.');
+  if (!targets.length) return alert('Press LINK on the Blackmagic network cameras that should get this look.');
+  const live = targets.filter((c) => tallyOf(c) === 'Program').map((c) => c.name);
+  const msg = `Apply look "${name.replace(/\.cset$/i, '')}" to ${targets.map((c) => c.name).join(', ')}?` +
+    `\nThis loads the preset on the camera and replaces its current settings.` +
+    (live.length ? `\n\n${live.join(', ')} ${live.length > 1 ? 'are' : 'is'} LIVE on program.` : '');
+  if (!confirm(msg)) return;
+  const results = await api('POST', `/api/looks/${encodeURIComponent(name)}/apply`, { ids: targets.map((c) => c.id) });
+  const failed = results.filter((r) => !r.ok);
+  if (failed.length) alert(failed.map((r) => `${cams.get(r.id)?.name}: ${r.error}`).join('\n'));
+});
+
+// Display LUT keys and camera presets on Blackmagic network cameras.
+const OUTPUTS = [['LCD', 'LCD'], ['MainSDI', 'SDI'], ['HDMI', 'HDMI'], ['FrontUSBC', 'USB'], ['ViewFinder', 'VF'], ['Stream', 'STRM']];
+function lookPanel(cam) {
+  if (cam.type !== 'rest') return null;
+  const outs = OUTPUTS.filter(([d]) => cam.state[`/monitoring/${d}/displayLUT`]);
+  const presets = cam.state['/presets']?.presets || [];
+  const active = cam.state['/presets/active']?.preset;
+  if (!outs.length && !cam.connected) return null;
+  const presetUrl = (name, action) => `/api/cameras/${cam.id}/presets/${encodeURIComponent(name)}/${action}`;
+  const sel = $('select', { title: 'Camera preset (look) stored on the camera', onchange: (e) => {
+    if (!e.target.value) return;
+    if (tallyOf(cam) === 'Program' && !confirm(`${cam.name} is LIVE. Load preset "${e.target.value}" anyway?`)) return rerenderStrip(cam.id);
+    api('POST', presetUrl(e.target.value, 'recall')).catch((err) => alert(err.message));
+  } }, $('option', { value: '' }, presets.length ? 'Camera presets…' : 'No presets on camera'),
+  ...presets.map((p) => $('option', { value: p, selected: p === active }, p.replace(/\.cset$/i, ''))));
+  return $('div', { class: 'panel looks' },
+    outs.length ? $('div', { class: 'lbl preset-title' }, 'DISPLAY LUT') : null,
+    outs.length ? $('div', { class: 'keys' }, ...outs.map(([d, label]) => {
+      const on = !!cam.state[`/monitoring/${d}/displayLUT`]?.enabled;
+      return key(label, { cls: 'link', on, title: `${label} output: display LUT ${on ? 'on' : 'off'}`,
+        onclick: () => command(cam.id, 'PUT', `/monitoring/${d}/displayLUT`, { enabled: !on }) });
+    })) : null,
+    $('div', { class: 'lbl preset-title', style: 'margin-top:6px' }, 'LOOK (CAMERA PRESET)'),
+    $('div', { class: 'look-row' }, sel,
+      key('SAVE', { title: 'Save the camera\'s current settings as a preset on the camera', onclick: () => {
+        let name = prompt('Preset name (saved on the camera):', active && active !== 'default' ? active.replace(/\.cset$/i, '') : '');
+        if (!name) return;
+        name = name.trim().replace(/\.cset$/i, '') + '.cset';
+        api('POST', presetUrl(name, 'save')).catch((err) => alert(err.message));
+      } }),
+      key('→LIB', { title: 'Copy the selected camera preset into the Open CCU look library', onclick: () => {
+        const name = sel.value || active;
+        if (!name || name === 'default') return alert('Pick a camera preset first.');
+        api('POST', presetUrl(name, 'capture')).then(() => alert(`"${name}" added to the look library.`)).catch((err) => alert(err.message));
+      } })));
 }
 
 function renderMultiviewPicker() {
@@ -186,7 +306,9 @@ function renderMultiviewPicker() {
 
 function showMultiview(deviceId) {
   const box = document.getElementById('multiview');
-  box.hidden = !deviceId || !video.enabled;
+  // Hide when off, or when the chosen device isn't plugged in right now.
+  box.hidden = !deviceId || !video.enabled || !video.devices.some((d) => d.deviceId === deviceId);
+  if (box.hidden) deviceId = null;
   attach(box.querySelector('video'), video.enabled ? deviceId : null, (e) => alert(`Can't open multiview: ${e.message}`));
 }
 
@@ -446,6 +568,8 @@ function stripEl(cam) {
       key('AWB', { title: 'Auto white balance', onclick: () => command(cam.id, 'PUT', '/video/whiteBalance/doAuto') }),
       key('AF', { title: 'One-push autofocus', disabled: !hasFocus, onclick: () => command(cam.id, 'PUT', '/lens/focus/doAutoFocus') })),
 
+    lookPanel(cam),
+
     // Paint: page keys + four knobs
     $('div', { class: 'panel paint' },
       $('div', { class: 'tabs' }, ...PAINT.map((p) => $('button', {
@@ -497,7 +621,8 @@ function updateValues(id, delta) {
   const STATUS = ['/transports/0/record', '/camera/colorBars', '/camera/tallyStatus'];
   const LENS = ['/lens/iris', '/lens/focus', '/lens/zoom'];
   const redraw = Object.keys(delta).some((p) =>
-    STATUS.includes(p) || (LENS.includes(p) && delta[p]?.normalised != null && !strip.querySelector(`[data-path="${p}"]`)));
+    STATUS.includes(p) || /^\/monitoring\/\w+\/displayLUT$|^\/presets/.test(p)
+    || (LENS.includes(p) && delta[p]?.normalised != null && !strip.querySelector(`[data-path="${p}"]`)));
   if (redraw && ![...busy].some((k) => k.startsWith(id + '|'))) return rerenderStrip(id);
   for (const path of Object.keys(delta)) {
     for (const el of strip.querySelectorAll(`[data-path="${path}"]`)) {
@@ -735,3 +860,6 @@ function ptzStripEl(cam) {
         command(cam.id, 'PUT', '/ptz/power', { on: power === false });
       } })));
 }
+
+events.addEventListener('library', (e) => refreshLibrary(JSON.parse(e.data).kind));
+refreshLibrary();

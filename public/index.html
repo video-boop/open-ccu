@@ -35,6 +35,13 @@
       <button id="atem-auto" type="button" class="auto" disabled>AUTO</button>
     </form>
     <div class="tools">
+      <label>Look <select id="look-src"></select></label>
+      <button id="look-apply" type="button" title="Load this look on every LINKed Blackmagic network camera">Apply to linked</button>
+      <label class="file-btn" title="Import .cset camera looks or .cube viewing LUTs">Import LUT / look…
+        <input type="file" id="lib-import" accept=".cset,.cube" multiple hidden>
+      </label>
+    </div>
+    <div class="tools">
       <button id="video-btn" type="button">Enable video</button>
       <label>Multiview
         <select id="mv-src"><option value="">Off</option></select>
