@@ -1,0 +1,22 @@
+{
+  "name": "open-ccu",
+  "version": "0.1.0",
+  "description": "One control panel for every camera: Blackmagic CCU, shading, tally, ATEM switching and PTZ",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/ccu.test.js"
+  },
+  "license": "MIT",
+  "optionalDependencies": {
+    "@stoprocent/noble": "^2.8.0"
+  },
+  "dependencies": {
+    "atem-connection": "^3.11.1"
+  }
+}

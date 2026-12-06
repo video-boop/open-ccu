@@ -1,0 +1,8 @@
+node_modules/
+# Local setup: camera addresses and settings for your own network
+cameras.json
+settings.json
+# Blackmagic's API spec files (download from your own camera, see README)
+docs/api/
+.claude/
+*.log

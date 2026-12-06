@@ -1,0 +1,139 @@
+// Open CCU: local web server that controls several Blackmagic cameras at once.
+// The browser talks only to this server; the server talks to the cameras and the ATEM.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { join, extname, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Registry } from './src/registry.js';
+import { AtemLink } from './src/atem.js';
+
+const ROOT = dirname(fileURLToPath(import.meta.url));
+const HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT || 8420);
+const SETTINGS_FILE = join(ROOT, 'settings.json');
+
+const settings = existsSync(SETTINGS_FILE) ? JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) : {};
+const saveSettings = () => writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+const registry = new Registry(join(ROOT, 'cameras.json'));
+const atem = new AtemLink();
+
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const SAFE_PATH = /^(\/[A-Za-z0-9_]+)+$/;
+const clients = new Set();
+
+function send(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(data === undefined ? '' : JSON.stringify(data));
+}
+
+async function readBody(req) {
+  let raw = '';
+  for await (const chunk of req) raw += chunk;
+  return raw ? JSON.parse(raw) : undefined;
+}
+
+function broadcast(event, data) {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) res.write(msg);
+}
+
+// ---------- tally ----------
+// Work out each camera's tally from the ATEM and push changes to the cameras.
+const lastTally = new Map(); // camId -> status sent
+function tallies() {
+  return Object.fromEntries([...registry.cameras.values()].map((c) => [c.id, atem.tallyFor(c.atemInput)]));
+}
+function syncTally() {
+  const t = tallies();
+  for (const [id, status] of Object.entries(t)) {
+    const cam = registry.cameras.get(id);
+    const managed = cam.atemInput || lastTally.has(id); // leave cameras we never mapped alone
+    if (!managed || lastTally.get(id) === status) continue;
+    lastTally.set(id, status);
+    if (cam.type === 'rest' && cam.connected) {
+      cam.request('PUT', '/camera/tallyStatus', { status }).catch(() => lastTally.delete(id));
+    }
+    if (!cam.atemInput && status === 'None') lastTally.delete(id);
+  }
+  broadcast('atem', { ...atem.status(), tally: t });
+}
+atem.on('change', syncTally);
+registry.on('list', syncTally);
+// A camera that reconnects needs its tally sent again.
+registry.on('change', ({ id, connected }) => { if (connected) { lastTally.delete(id); syncTally(); } });
+
+registry.on('change', (delta) => broadcast('change', delta));
+registry.on('list', () => broadcast('list', registry.list()));
+if (settings.atem?.host) atem.connect(settings.atem.host);
+
+// ---------- requests ----------
+async function control(id, method, path, body) {
+  const cam = registry.cameras.get(id);
+  if (!cam) throw Object.assign(new Error('No such camera'), { status: 404 });
+  if (!SAFE_PATH.test(path)) throw Object.assign(new Error('Bad path'), { status: 400 });
+  return cam.request(method, path, body);
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  try {
+    if (p === '/api/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(`event: list\ndata: ${JSON.stringify(registry.list())}\n\n`);
+      res.write(`event: atem\ndata: ${JSON.stringify({ ...atem.status(), tally: tallies() })}\n\n`);
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+    if (p === '/api/cameras' && req.method === 'GET') return send(res, 200, registry.list());
+    if (p === '/api/cameras' && req.method === 'POST') return send(res, 201, registry.describe(registry.add(await readBody(req))));
+
+    let m = p.match(/^\/api\/cameras\/([\w-]+)$/);
+    if (m && req.method === 'DELETE') { registry.remove(m[1]); return send(res, 204); }
+    if (m && req.method === 'PATCH') return send(res, 200, registry.update(m[1], await readBody(req)));
+
+    // /api/cameras/:id/control/<camera API path>
+    m = p.match(/^\/api\/cameras\/([\w-]+)\/control(\/.*)$/);
+    if (m) return send(res, 200, await control(m[1], req.method, m[2], await readBody(req)));
+
+    // /api/group/control/<path>  body: { ids: [...], body: {...} } -> same command to many cameras
+    m = p.match(/^\/api\/group\/control(\/.*)$/);
+    if (m && (req.method === 'PUT' || req.method === 'POST')) {
+      const { ids = [], body } = (await readBody(req)) || {};
+      const results = await Promise.allSettled(ids.map((id) => control(id, req.method, m[1], body)));
+      return send(res, 200, results.map((r, i) => ({ id: ids[i], ok: r.status === 'fulfilled', error: r.reason?.message })));
+    }
+
+    // ATEM
+    if (p === '/api/atem' && req.method === 'GET') return send(res, 200, atem.status());
+    if (p === '/api/atem' && req.method === 'PUT') {
+      const { host = '' } = (await readBody(req)) || {};
+      if (host && !/^[A-Za-z0-9.\-]+$/.test(host)) return send(res, 400, { error: 'Invalid host' });
+      settings.atem = { host };
+      saveSettings();
+      atem.connect(host);
+      return send(res, 200, atem.status());
+    }
+    m = p.match(/^\/api\/atem\/(preview|program|cut|auto)$/);
+    if (m && req.method === 'POST') {
+      const { input } = (await readBody(req)) || {};
+      if ((m[1] === 'preview' || m[1] === 'program') && !Number.isInteger(input)) return send(res, 400, { error: 'input required' });
+      await { preview: () => atem.setPreview(input), program: () => atem.setProgram(input), cut: () => atem.cut(), auto: () => atem.auto() }[m[1]]();
+      return send(res, 204);
+    }
+
+    // Static files
+    const file = join(ROOT, 'public', p === '/' ? 'index.html' : p);
+    if (!file.startsWith(join(ROOT, 'public'))) return send(res, 403);
+    const data = await readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream' });
+    res.end(data);
+  } catch (err) {
+    if (err.code === 'ENOENT') return send(res, 404, { error: 'Not found' });
+    send(res, err.status || 502, { error: err.message });
+  }
+});
+
+server.listen(PORT, HOST, () => console.log(`Open CCU running at http://${HOST}:${PORT}`));

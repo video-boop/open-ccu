@@ -1,0 +1,74 @@
+# Open CCU
+
+One control panel for every camera in a live production. Open CCU gives you camera control (CCU), shading, tally, video preview and ATEM switching in a browser. It starts with Blackmagic cameras, and PTZ cameras (PTZOptics, Canon, Panasonic, Sony, BirdDog) are planned next.
+
+> Independent open-source project. Not affiliated with or endorsed by Blackmagic Design, PTZOptics, Canon, Panasonic, Sony or BirdDog. Product names are trademarks of their owners.
+
+## Quick start
+
+```
+git clone https://github.com/<you>/open-ccu.git
+cd open-ccu
+npm install
+npm start
+```
+
+Open http://127.0.0.1:8420 in Chrome or Edge. You need Node.js 22 or later.
+
+1. **Add a camera:** enter its IP (network cameras) or its Bluetooth name (Pocket cameras).
+2. **Connect the ATEM** (optional): enter the switcher's IP, then pick each camera's ATEM input on its strip.
+3. **Enable video** (optional): allow camera access to see USB-connected cameras and the ATEM webcam output.
+
+To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0`. There's no login yet, so only do this on a network you trust.
+
+## Features
+
+- **One strip per camera:** tally, record, color bars, auto white balance, video preview.
+- **Exposure:** ISO, gain and shutter (choices come from the camera), plus iris, focus and zoom when the lens reports them.
+- **White balance:** Kelvin and tint.
+- **Shading:** lift, gamma, gain and offset (master plus R/G/B), contrast and pivot, saturation, hue, luma mix. Double-click any slider to reset it.
+- **Gang and match:** tick Gang on several cameras to move them together, or copy one camera's shading to the others.
+- **ATEM:** live program and preview including keyers. Tally is sent to the cameras' own tally lights. PVW and PGM per camera, plus CUT and AUTO.
+- **Video:** a preview from each camera's USB webcam output, and a large multiview (for example the ATEM's multiview over USB).
+- **Live sync:** changes made on the camera itself show up in the panel.
+
+## Supported hardware
+
+| Type | Cameras | Status |
+|---|---|---|
+| Network (REST) | PYXIS 6K/12K, Cinema Camera 6K, URSA Broadcast G2, Studio Camera 4K/6K, Micro Studio Camera 4K G2 | Tested: PYXIS 6K, firmware 10.2 |
+| Bluetooth | Pocket Cinema Camera 4K / 6K / 6K G2 / 6K Pro | Built; protocol unit-tested; needs a hardware test |
+| Switcher | ATEM (any model on the network or USB) | Tested: ATEM SDI Extreme ISO |
+| PTZ | PTZOptics, Canon, Panasonic, Sony, BirdDog, generic VISCA | Planned (see the [spec](docs/SPEC.md)) |
+
+### Camera setup
+
+- **Blackmagic network cameras:** turn on **Web Media Manager** in Blackmagic Camera Setup. The camera serves its own API docs at `http://<camera>/control/documentation.html`.
+- **Pocket cameras (Bluetooth):** you need a Bluetooth 4.0+ adapter. Turn Bluetooth on in the camera's setup menu, pair once in Windows Settings > Bluetooth (type the PIN the camera shows), then add the camera by its Bluetooth name.
+- **ATEM:** use its IP on your network, or the USB link address shown by ATEM Software Control.
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `server.js` | Web server, camera API proxy, group commands, ATEM routes, live event stream |
+| `src/registry.js` | Camera list (saved to `cameras.json`) |
+| `src/drivers/rest.js` | Blackmagic network driver (HTTP + websocket) |
+| `src/drivers/ble.js` | Blackmagic Bluetooth driver |
+| `src/protocol/ccu.js` | Blackmagic Camera Control protocol encoder/decoder |
+| `src/atem.js` | ATEM link: tally and switching |
+| `public/` | The panel (plain HTML/CSS/JS, no build step) |
+| `test/` | Protocol tests (`npm test`) |
+| `docs/SPEC.md` | Specification, feature set and roadmap |
+
+## Roadmap
+
+See [docs/SPEC.md](docs/SPEC.md). In short: simple mode and saved scenes, then Stream Deck/Companion, then PTZ (PTZOptics first), then service rundown cues, vMix/OBS and multi-operator roles.
+
+## Contributing
+
+New camera drivers are welcome. Each one implements the small interface described in the spec, and comes with protocol tests and a note of the hardware and firmware it was tested on.
+
+## License
+
+[MIT](LICENSE). Uses [atem-connection](https://github.com/nrkno/sofie-atem-connection) (MIT) and [@stoprocent/noble](https://github.com/stoprocent/noble) (MIT).

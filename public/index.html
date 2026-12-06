@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open CCU</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Open CCU</h1>
+    <form id="add">
+      <input name="name" placeholder="Name (Cam A)" size="10">
+      <input name="host" placeholder="IP or name.local" required size="16">
+      <select name="type">
+        <option value="rest">Network (PYXIS, URSA, Studio)</option>
+        <option value="ble">Bluetooth (Pocket 4K/6K/6K Pro)</option>
+      </select>
+      <button>Add camera</button>
+    </form>
+    <div class="tools">
+      <label>Copy shading from
+        <select id="copy-src"></select>
+      </label>
+      <button id="copy-btn" type="button">to ganged cameras</button>
+    </div>
+    <form id="atem" class="tools">
+      <span class="dot" id="atem-dot" title="ATEM not connected"></span>
+      <input name="host" placeholder="ATEM IP" size="12">
+      <button>Connect ATEM</button>
+      <span id="atem-info" class="dim"></span>
+      <button id="atem-cut" type="button" class="cut" disabled>CUT</button>
+      <button id="atem-auto" type="button" class="auto" disabled>AUTO</button>
+    </form>
+    <div class="tools">
+      <button id="video-btn" type="button">Enable video</button>
+      <label>Multiview
+        <select id="mv-src"><option value="">Off</option></select>
+      </label>
+    </div>
+  </header>
+  <section id="multiview" hidden><video muted autoplay playsinline></video></section>
+  <main id="strips"><p class="empty">No cameras yet. Add one above.</p></main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

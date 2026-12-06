@@ -1,0 +1,66 @@
+// Keeps the camera list, creates a driver per camera, and saves the list to disk.
+import { EventEmitter } from 'node:events';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { RestCamera } from './drivers/rest.js';
+import { BleCamera } from './drivers/ble.js';
+
+const DRIVERS = { rest: RestCamera, ble: BleCamera };
+
+export class Registry extends EventEmitter {
+  constructor(file) {
+    super();
+    this.file = file;
+    this.cameras = new Map();
+    const saved = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
+    for (const c of saved) this.start(c);
+  }
+
+  start({ id, name, host, type = 'rest', atemInput = null }) {
+    const Driver = DRIVERS[type];
+    if (!Driver) throw new Error(`Unknown camera type: ${type}`);
+    const cam = new Driver({ id, name, host });
+    cam.atemInput = atemInput;
+    cam.on('change', (delta) => this.emit('change', { id, ...delta }));
+    this.cameras.set(id, cam);
+    cam.connect();
+    return cam;
+  }
+
+  add({ name, host, type }) {
+    // Network: IP or hostname. Bluetooth: the camera's name (may contain spaces) or address.
+    const valid = type === 'ble' ? /^[\w .:\-()]{1,64}$/ : /^[A-Za-z0-9.\-:]+$/;
+    if (!valid.test(host || '')) throw new Error(type === 'ble' ? 'Invalid Bluetooth name' : 'Invalid host');
+    const cam = this.start({ id: randomUUID().slice(0, 8), name: name || host, host, type });
+    this.save();
+    this.emit('list');
+    return cam;
+  }
+
+  // Change panel-side settings: display name, ATEM input.
+  update(id, { name, atemInput } = {}) {
+    const cam = this.cameras.get(id);
+    if (!cam) throw Object.assign(new Error('No such camera'), { status: 404 });
+    if (typeof name === 'string' && name.trim()) cam.name = name.trim().slice(0, 40);
+    if (atemInput !== undefined) cam.atemInput = Number.isInteger(atemInput) && atemInput > 0 ? atemInput : null;
+    this.save();
+    this.emit('list');
+    return this.describe(cam);
+  }
+
+  remove(id) {
+    this.cameras.get(id)?.close();
+    this.cameras.delete(id);
+    this.save();
+    this.emit('list');
+  }
+
+  save() {
+    const list = [...this.cameras.values()].map(({ id, name, host, type, atemInput }) => ({ id, name, host, type, atemInput }));
+    writeFileSync(this.file, JSON.stringify(list, null, 2));
+  }
+
+  describe(cam) { return { ...cam.toJSON(), name: cam.name, atemInput: cam.atemInput ?? null }; }
+
+  list() { return [...this.cameras.values()].map((c) => this.describe(c)); }
+}
