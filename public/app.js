@@ -154,7 +154,7 @@ function defaultDevice(cam) {
 
 function attach(el, deviceId, onError) {
   if (!deviceId) { el.srcObject = null; return; }
-  getStream(deviceId).then((s) => { el.srcObject = s; }).catch((e) => onError?.(e));
+  getStream(deviceId).then((s) => { el.srcObject = s; el.play?.().catch(() => {}); }).catch((e) => onError?.(e));
 }
 
 function deviceOptions(selected) {
@@ -998,4 +998,51 @@ function redStripEl(cam) {
       key(rec ? 'STOP' : 'REC', { cls: 'rec', on: rec, title: 'Record', onclick: () => command(cam.id, 'PUT', '/transports/0/record', { recording: !rec }) }),
       lut('LUT SDI1', 'MainSDI'),
       lut('LUT SDI2', 'SDI2')));
+}
+
+// ---------- Demo mode (?demo) ----------
+// Simulated video for docs, trade shows and trying the panel with fake cameras.
+// Each camera gets a moving test scene; nothing is sent to real devices by this code.
+if (new URLSearchParams(location.search).has('demo')) {
+  const scenes = new Map();
+  const palettes = [['#1d3557', '#457b9d', '#f1c27d'], ['#2b2d42', '#8d99ae', '#e0ac69'], ['#3a5a40', '#a3b18a', '#ffcd94'],
+    ['#4a1942', '#c05299', '#f3d2b3'], ['#1b263b', '#778da9', '#d4a373'], ['#3d405b', '#81b29a', '#f2cc8f']];
+  const scene = (label, i) => {
+    if (scenes.has(label)) return scenes.get(label);
+    const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+    // Browsers only produce stream frames from a canvas that is on the page; keep it tiny and invisible.
+    c.style.cssText = 'position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none';
+    document.body.append(c);
+    const g = c.getContext('2d');
+    const [bg, mid, skin] = palettes[i % palettes.length];
+    let t = i * 40;
+    const draw = () => {
+      t++;
+      const sky = g.createLinearGradient(0, 0, 0, 360); sky.addColorStop(0, bg); sky.addColorStop(1, '#0b0b0f');
+      g.fillStyle = sky; g.fillRect(0, 0, 640, 360);
+      g.fillStyle = mid; g.globalAlpha = 0.35;
+      for (let k = 0; k < 5; k++) g.fillRect(60 + k * 120 + Math.sin((t + k * 30) / 60) * 6, 40, 40, 220); // stage lights
+      g.globalAlpha = 1;
+      g.fillStyle = '#2a2a30'; g.fillRect(0, 280, 640, 80); // stage
+      const x = 320 + Math.sin(t / 90) * (i % 2 ? 30 : 80);
+      g.fillStyle = '#20232a'; g.beginPath(); g.ellipse(x, 300, 70, 110, 0, Math.PI, 0); g.fill(); // shoulders
+      g.fillStyle = skin; g.beginPath(); g.arc(x, 165, 38, 0, Math.PI * 2); g.fill(); // head
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(12, 12, 200, 30);
+      g.fillStyle = '#fff'; g.font = '600 18px system-ui'; g.fillText(label, 22, 33);
+    };
+    setInterval(draw, 1000 / 25); draw();
+    const s = c.captureStream(25);
+    scenes.set(label, s);
+    return s;
+  };
+  const devices = () => [...cams.values()].map((c, i) => ({ kind: 'videoinput', deviceId: `demo-${c.id}`, label: c.name, groupId: '', _i: i }));
+  navigator.mediaDevices.enumerateDevices = async () => devices();
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    const id = constraints?.video?.deviceId?.exact;
+    const d = devices().find((x) => x.deviceId === id) || devices()[0];
+    return scene(d?.label || 'Camera', d?._i || 0);
+  };
+  const start = () => { video.enabled = true; refreshDevices(); };
+  setTimeout(start, 800);
+  if (new URLSearchParams(location.search).get('panel') === 'luts') setTimeout(() => document.getElementById('lut-btn').click(), 1200);
 }

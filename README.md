@@ -4,6 +4,10 @@ One control panel for every camera in a live production. Open CCU gives you came
 
 > Independent open-source project. Not affiliated with or endorsed by Blackmagic Design, RED Digital Cinema, PTZOptics, Canon, Panasonic, Sony or BirdDog. Product names are trademarks of their owners.
 
+![Open CCU controlling six cameras: two Blackmagic, two PTZ, a RED KOMODO-X and an URSA, with tally, live previews and LUTs](docs/images/overview.png)
+
+<sub>Demo mode with six simulated cameras: camera 1 is live (red), PTZ 3 is on preview (green), the RED is recording. See [docs/DEMO.md](docs/DEMO.md).</sub>
+
 ## Quick start
 
 ```
@@ -39,6 +43,18 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 - **RED strip:** running timecode, clip length, frame rate, format, codec, shutter, aperture, ND and applied LUT. ISO, white balance, tint and record are controllable, as are camera LUT on/off for SDI 1 and SDI 2. Tally from the ATEM drives the RED tally (tally 1 red for program, tally 2 green for preview).
 - **Stream Deck / Companion:** every action is one HTTP POST (`/api/cam/2/rec/toggle`, `/api/cam/Pulpit/preset/3`), plus `/api/status` for feedback. See [docs/STREAMDECK.md](docs/STREAMDECK.md).
 - **Live sync:** changes made on the camera itself show up in the panel.
+
+## Screenshots
+
+| Blackmagic RCP | PTZ (PTZOptics / VISCA) | RED (RCP2) | Paint: gamma page |
+|---|---|---|---|
+| ![Blackmagic strip](docs/images/strip-blackmagic.png) | ![PTZ strip](docs/images/strip-ptz.png) | ![RED strip](docs/images/strip-red.png) | ![Gamma paint page](docs/images/strip-paint-gamma.png) |
+
+**LUT routing:** a global/master LUT on an AJA ColorBox, plus per-camera LUTs. Previews show camera LUT → global LUT.
+
+![LUT routing panel](docs/images/lut-routing.png)
+
+![Full panel with LUT routing open](docs/images/overview-luts.png)
 
 ## Supported hardware
 
@@ -96,6 +112,9 @@ The RED driver follows the RCP2 behaviour (handshake, keep-alive, parameter name
 [MIT](LICENSE). Uses [atem-connection](https://github.com/nrkno/sofie-atem-connection) (MIT) and [@stoprocent/noble](https://github.com/stoprocent/noble) (MIT).
 
 ## Developing without hardware
+
+The quickest way to see everything is the six-camera demo in [docs/DEMO.md](docs/DEMO.md): open the panel with `?demo` for simulated video.
+
 
 `tools/mockcam.mjs` is a fake Blackmagic network camera (REST and websocket):
 
