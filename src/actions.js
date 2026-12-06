@@ -11,7 +11,7 @@ const err = (status, message) => Object.assign(new Error(message), { status });
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 const PAN = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0], upleft: [-1, 1], upright: [1, 1], downleft: [-1, -1], downright: [1, -1] };
-const OUTPUTS = { lcd: 'LCD', sdi: 'MainSDI', hdmi: 'HDMI', usb: 'FrontUSBC', vf: 'ViewFinder', stream: 'Stream' };
+const OUTPUTS = { lcd: 'LCD', sdi: 'MainSDI', sdi2: 'SDI2', hdmi: 'HDMI', usb: 'FrontUSBC', vf: 'ViewFinder', stream: 'Stream' };
 
 export function createActions(registry, atem, tallyOf) {
   const list = () => [...registry.cameras.values()];

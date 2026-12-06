@@ -533,6 +533,7 @@ document.getElementById('atem-auto').addEventListener('click', () => api('POST',
 // ---------- the RCP strip ----------
 function stripEl(cam) {
   if (cam.kind === 'ptz') return ptzStripEl(cam);
+  if (cam.kind === 'red') return redStripEl(cam);
   const rec = !!cam.state['/transports/0/record']?.recording;
   const bars = !!cam.state['/camera/colorBars']?.enabled;
   const tally = tallyOf(cam);
@@ -785,7 +786,7 @@ function presetGrid(cam) {
 // Read-only LCD that follows live camera state.
 function readout(cam, c) {
   const lcd = $('div', { class: 'lcd' }, '—');
-  const el = $('div', { class: 'stepper', 'data-path': c.path, 'data-key': c.key }, $('span', { class: 'lbl' }, c.label), lcd);
+  const el = $('div', { class: 'stepper readout', 'data-path': c.path, 'data-key': c.key }, $('span', { class: 'lbl' }, c.label), lcd);
   el._ctl = c;
   el._set = (v) => { el._value = v; lcd.textContent = fmtNum(c, v); };
   el._set(valueOf(cam, c));
@@ -863,3 +864,52 @@ function ptzStripEl(cam) {
 
 events.addEventListener('library', (e) => refreshLibrary(JSON.parse(e.data).kind));
 refreshLibrary();
+
+// ---------- RED strip (KOMODO, KOMODO-X, V-RAPTOR over RCP2) ----------
+function redStripEl(cam) {
+  const tally = tallyOf(cam);
+  const product = cam.capabilities['/system/product']?.productName;
+  const number = [...cams.keys()].indexOf(cam.id) + 1;
+  const rec = !!cam.state['/transports/0/record']?.recording;
+  // Live text readouts (updated in place, so timecode ticks don't redraw the strip).
+  const info = (label, path) => readout(cam, { path, key: 'text', label, fmt: (v) => v || '—' });
+  const lut = (label, d) => {
+    const path = `/monitoring/${d}/displayLUT`;
+    if (!cam.state[path]) return null;
+    const on = !!cam.state[path].enabled;
+    return key(label, { cls: 'link', on, title: `${label}: camera LUT ${on ? 'on' : 'off'}`, onclick: () => command(cam.id, 'PUT', path, { enabled: !on }) });
+  };
+  const kelvin = { ...C.kelvin, min: 1700 };
+  const tint = { ...C.tint, min: -100, max: 100 };
+
+  return $('section', { class: `strip red ${tally !== 'None' ? tally : ''}`, 'data-id': cam.id },
+    $('div', { class: 'strip-head' },
+      $('div', { class: `tally ${tally}`, title: `Tally: ${tally}` }, String(number)),
+      $('div', { class: 'ident' },
+        $('div', { class: 'name', title: cam.host }, cam.name),
+        $('div', { class: 'sub' }, [product, cam.note].filter(Boolean).join(' · ') || cam.host)),
+      $('span', { class: `led ${cam.connected ? 'on' : 'off'}`, title: cam.connected ? 'Connected' : 'Not connected' }),
+      $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, '×')),
+
+    previewEl(cam),
+    atemRow(cam),
+
+    // Record status: timecode and clip length, lit while recording
+    $('div', { class: `panel red-rec ${rec ? 'on' : ''}` },
+      $('div', { class: 'lbl' }, rec ? '● RECORDING' : 'STANDBY'),
+      info('TIMECODE', '/red/timecode'),
+      $('div', { class: 'red-meta' }, info('CLIP', '/red/clipDuration'), info('FPS', '/red/fps'), info('FORMAT', '/red/format'))),
+
+    // Settings you can change
+    $('div', { class: 'panel lcd-grid' },
+      stepper(cam, C.iso), stepper(cam, kelvin), stepper(cam, tint), info('SHUTTER', '/red/shutter')),
+
+    // Lens and look (read-only from the camera)
+    $('div', { class: 'panel lcd-grid' },
+      info('APERTURE', '/red/aperture'), info('ND', '/red/nd'), info('CODEC', '/red/codec'), info('LUT', '/red/lut')),
+
+    $('div', { class: 'keys' },
+      key(rec ? 'STOP' : 'REC', { cls: 'rec', on: rec, title: 'Record', onclick: () => command(cam.id, 'PUT', '/transports/0/record', { recording: !rec }) }),
+      lut('LUT SDI1', 'MainSDI'),
+      lut('LUT SDI2', 'SDI2')));
+}

@@ -217,3 +217,17 @@ button.pgm.live { background: linear-gradient(#ff6060, #c41c1c); color: #fff; bo
 .look-row { display: flex; gap: 4px; align-items: stretch; }
 .look-row select { flex: 1; min-width: 0; font-size: 11px; }
 .look-row .key { flex: 0 0 auto; padding: 0 7px; min-height: 26px; }
+
+/* ---------- RED strip ---------- */
+.strip.red .strip-head .name::after { content: " RED"; color: #e02424; font-size: 10px; letter-spacing: .12em; }
+.red-rec { text-align: center; display: flex; flex-direction: column; gap: 5px; }
+.red-rec.on { box-shadow: 0 0 0 1px var(--red) inset, 0 0 12px #ff3b3b55; }
+.red-rec.on .lbl { color: var(--red); }
+.red-meta { color: var(--dim); font: 10px/1.2 var(--mono); }
+.red-rec > .stepper .lcd { font-size: 17px; padding: 8px 4px; }
+.red-meta { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+.red-meta .lcd { font-size: 10px; padding: 4px 2px; }
+/* Read-only readouts: label above a full-width LCD */
+.stepper.readout { grid-template-columns: 1fr; }
+.stepper.readout .lbl { grid-column: auto; }
+.stepper.readout .lcd { min-width: 0; text-overflow: ellipsis; }

@@ -1,8 +1,8 @@
 # Open CCU
 
-One control panel for every camera in a live production. Open CCU gives you camera control (CCU), shading, PTZ, tally, video preview and ATEM switching in a browser. It supports Blackmagic cameras and VISCA PTZ cameras (PTZOptics, Sony and most others), with Canon, Panasonic and BirdDog planned.
+One control panel for every camera in a live production. Open CCU gives you camera control (CCU), shading, PTZ, tally, video preview and ATEM switching in a browser. It supports Blackmagic cameras, RED DSMC3 cameras (KOMODO, KOMODO-X, V-RAPTOR) and VISCA PTZ cameras (PTZOptics, Sony and most others), with Canon, Panasonic and BirdDog planned.
 
-> Independent open-source project. Not affiliated with or endorsed by Blackmagic Design, PTZOptics, Canon, Panasonic, Sony or BirdDog. Product names are trademarks of their owners.
+> Independent open-source project. Not affiliated with or endorsed by Blackmagic Design, RED Digital Cinema, PTZOptics, Canon, Panasonic, Sony or BirdDog. Product names are trademarks of their owners.
 
 ## Quick start
 
@@ -35,6 +35,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
   - **Display LUT keys** per output (LCD, SDI, HDMI, USB, VF, stream) on Blackmagic network cameras. They follow LINK.
   - **Look library:** save the camera's current settings as a camera preset (SAVE), copy it into Open CCU (→LIB), or import `.cset` files. Then **Apply to linked** to load it on every linked camera. You're asked first, with a warning if a camera is live.
   - **Viewing LUTs:** import `.cube` files and pick one per preview. It's drawn in the browser with WebGL2, so it changes only what you see, never the camera output.
+- **RED strip:** running timecode, clip length, frame rate, format, codec, shutter, aperture, ND and applied LUT. ISO, white balance, tint and record are controllable, as are camera LUT on/off for SDI 1 and SDI 2. Tally from the ATEM drives the RED tally (tally 1 red for program, tally 2 green for preview).
 - **Stream Deck / Companion:** every action is one HTTP POST (`/api/cam/2/rec/toggle`, `/api/cam/Pulpit/preset/3`), plus `/api/status` for feedback. See [docs/STREAMDECK.md](docs/STREAMDECK.md).
 - **Live sync:** changes made on the camera itself show up in the panel.
 
@@ -45,6 +46,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | Network (REST) | PYXIS 6K/12K, Cinema Camera 6K, URSA Broadcast G2, Studio Camera 4K/6K, Micro Studio Camera 4K G2 | Tested: PYXIS 6K, firmware 10.2 |
 | Bluetooth | Pocket Cinema Camera 4K / 6K / 6K G2 / 6K Pro | Built; protocol unit-tested; needs a hardware test |
 | Switcher | ATEM (any model on the network or USB) | Tested: ATEM SDI Extreme ISO |
+| RED (RCP2) | KOMODO, KOMODO-X, V-RAPTOR, V-RAPTOR XL | Built; tested against the included fake RED camera, needs a hardware test |
 | PTZ (VISCA over IP) | PTZOptics and most VISCA cameras (TCP 5678); Sony SRG/BRC (UDP 52381) | Built; tested against the included fake camera, needs a hardware test |
 | PTZ (other) | Canon, Panasonic, BirdDog | Planned (see the [spec](docs/SPEC.md)) |
 
@@ -63,6 +65,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | `src/drivers/rest.js` | Blackmagic network driver (HTTP + websocket) |
 | `src/drivers/ble.js` | Blackmagic Bluetooth driver |
 | `src/protocol/ccu.js` | Blackmagic Camera Control protocol encoder/decoder |
+| `src/drivers/red.js` | RED RCP2 driver (JSON over WebSocket, port 9998) |
 | `src/drivers/visca.js` | PTZ driver (VISCA over TCP / Sony VISCA over IP) |
 | `src/protocol/visca.js` | VISCA command builder and reply parser |
 | `src/atem.js` | ATEM link: tally and switching |
@@ -71,7 +74,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | `public/lut.js` | .cube parser and WebGL2 LUT renderer for previews |
 | `public/` | The panel (plain HTML/CSS/JS, no build step) |
 | `test/` | Protocol tests (`npm test`) |
-| `tools/mockcam.mjs`, `tools/mockptz.mjs` | Fake Blackmagic and PTZ cameras for developing without hardware |
+| `tools/mockcam.mjs`, `tools/mockptz.mjs`, `tools/mockred.mjs` | Fake Blackmagic, PTZ and RED cameras for developing without hardware |
 | `docs/SPEC.md` | Specification, feature set and roadmap |
 
 ## Roadmap
@@ -81,6 +84,10 @@ See [docs/SPEC.md](docs/SPEC.md). In short: simple mode and saved scenes, then S
 ## Contributing
 
 New camera drivers are welcome. Each one implements the small interface described in the spec, and comes with protocol tests and a note of the hardware and firmware it was tested on.
+
+## Credits
+
+The RED driver follows the RCP2 behaviour (handshake, keep-alive, parameter names) of Bitfocus' [companion-module-red-rcp2](https://github.com/bitfocus/companion-module-red-rcp2) (MIT). RED's own RCP2 documents are available from RED under their terms and are not used here.
 
 ## License
 
@@ -103,3 +110,11 @@ node tools/mockptz.mjs 5679
 ```
 
 Add it as **PTZ: PTZOptics / VISCA** with host `127.0.0.1:5679`.
+
+`tools/mockred.mjs` is a fake RED camera (RCP2 over WebSocket) with a running timecode:
+
+```
+node tools/mockred.mjs 9999
+```
+
+Add it as **RED** with host `127.0.0.1:9999`. Real RED cameras use port 9998, so just enter the camera's IP.

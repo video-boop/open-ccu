@@ -5,10 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { RestCamera } from './drivers/rest.js';
 import { BleCamera } from './drivers/ble.js';
 import { ViscaCamera } from './drivers/visca.js';
+import { RedCamera } from './drivers/red.js';
 
 const DRIVERS = {
   rest: RestCamera,
   ble: BleCamera,
+  red: RedCamera,
   visca: class extends ViscaCamera { constructor(o) { super(o, 'visca'); } },
   'visca-sony': class extends ViscaCamera { constructor(o) { super(o, 'visca-sony'); } },
 };

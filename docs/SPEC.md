@@ -145,7 +145,8 @@ These are the camera families churches use most, in build order. Each becomes a 
 | 5 | **Sony PTZ** | SRG-X/XP/A series, BRC-X400 | VISCA over IP (UDP 52381) | SDI/HDMI, NDI\|HX on some | Different VISCA framing from PTZOptics. Same command set, different wrapper. |
 | 6 | **BirdDog** | P100, P200, P400, MAKI | BirdDog REST API, plus VISCA | Full NDI | Excellent NDI. REST covers PTZ and paint. |
 | 7 | **Generic VISCA** | Marshall, Lumens, AVer, Bolin, HuddleCam, Avonic | VISCA over IP (UDP/TCP); per-brand quirks table | Varies | Covers most of the rest of the market with one driver. |
-| 8 | **Blackmagic via ATEM** | Any camera on an HDMI or SDI ATEM with a return path | ATEM camera control (same categories as Bluetooth) | Through ATEM | Lets older Pockets and Micro Studios be shaded with no Bluetooth or network. |
+| 8 ✅🧪 | **RED DSMC3** | KOMODO, KOMODO-X, V-RAPTOR, V-RAPTOR XL | RCP2: JSON over WebSocket, port 9998 | SDI (12G on V-RAPTOR) | Built: record, ISO, WB, tint, SDI LUTs, tally, live timecode and status. Next: frame rate, record format, CDL shading, exposure adjust. |
+| 9 | **Blackmagic via ATEM** | Any camera on an HDMI or SDI ATEM with a return path | ATEM camera control (same categories as Bluetooth) | Through ATEM | Lets older Pockets and Micro Studios be shaded with no Bluetooth or network. |
 
 ### 5.1 How PTZ fits into the panel
 - **PTZ strip section:** an on-screen joystick (pan/tilt), zoom rocker, speed slider, focus near/far, one-push AF, and a grid of preset buttons with thumbnails taken from the preview when a preset is stored.

@@ -31,7 +31,7 @@ POST http://<open-ccu-pc>:8420/api/cam/<camera>/<action>
 | PTZ zoom | `zoom/in`, `zoom/out`, `zoom/stop` | `?speed=` as above |
 | PTZ home | `home` | Same live check as presets |
 | Look (camera preset) | `look/Interview` | Loads a preset already on the camera |
-| Display LUT | `lut/sdi/toggle`, `lut/lcd/on`, `lut/hdmi/off` | Outputs: `lcd`, `sdi`, `hdmi`, `usb`, `vf`, `stream` |
+| Display LUT | `lut/sdi/toggle`, `lut/lcd/on`, `lut/hdmi/off` | Outputs: `lcd`, `sdi`, `sdi2` (RED), `hdmi`, `usb`, `vf`, `stream` |
 
 Switcher-wide: `POST /api/atem/cut`, `POST /api/atem/auto`.
 
