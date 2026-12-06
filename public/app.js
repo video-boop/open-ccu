@@ -1,47 +1,51 @@
-// CCU panel: one strip per camera. Every control maps to one camera API path
-// and one field of its JSON body, so adding a control is one line in SECTIONS.
+// Open CCU panel. Each camera is drawn as a remote control panel (RCP) strip.
+// Every control maps to one camera API path and one field of its JSON body.
 const cams = new Map();        // id -> camera JSON from the server
 const ganged = new Set(JSON.parse(localStorage.getItem('ganged') || '[]'));
 const busy = new Set();        // "id|path|key" being dragged; ignore echoes
+const paintTab = new Map();    // camId -> open paint page
 
-const rgb = (path, min, max, def, extra = []) => [
-  ...extra,
-  { label: 'R', path, key: 'red', min, max, def, cls: 'r' },
-  { label: 'G', path, key: 'green', min, max, def, cls: 'g' },
-  { label: 'B', path, key: 'blue', min, max, def, cls: 'b' },
+// Paint pages: four knobs each. Ranges are the practical paint range
+// (the camera accepts more; values outside still show in the readout).
+const CH = [['red', 'R', 'r'], ['green', 'G', 'g'], ['blue', 'B', 'b'], ['luma', 'M', 'm']];
+const rgbm = (path, min, max, def) => CH.map(([key, label, cls]) => ({ path, key, label, cls, min, max, def }));
+const PAINT = [
+  { id: 'black', title: 'BLACK', controls: rgbm('/colorCorrection/lift', -1, 1, 0) },
+  { id: 'gamma', title: 'GAMMA', controls: rgbm('/colorCorrection/gamma', -1, 1, 0) },
+  { id: 'white', title: 'WHITE', controls: rgbm('/colorCorrection/gain', 0, 2, 1) },
+  { id: 'offset', title: 'OFFSET', controls: rgbm('/colorCorrection/offset', -1, 1, 0) },
+  { id: 'tone', title: 'TONE', controls: [
+    { path: '/colorCorrection/contrast', key: 'adjust', label: 'CONT', min: 0, max: 2, def: 1 },
+    { path: '/colorCorrection/contrast', key: 'pivot', label: 'PIVOT', min: 0, max: 1, def: 0.5 },
+    { path: '/colorCorrection/color', key: 'saturation', label: 'SAT', min: 0, max: 2, def: 1 },
+    { path: '/colorCorrection/color', key: 'hue', label: 'HUE', min: -1, max: 1, def: 0 },
+  ] },
 ];
 
-const SECTIONS = [
-  { title: 'Exposure', controls: [
-    { label: 'ISO', path: '/video/iso', key: 'iso', select: (c) => c.capabilities['/video/supportedISOs']?.supportedISOs },
-    { label: 'Shutter', path: '/video/shutter', key: 'shutterAngle',
-      select: (c) => c.capabilities['/video/supportedShutters']?.shutterAngles, fmt: (v) => `${v / 100}°` },
-    { label: 'Iris', path: '/lens/iris', key: 'normalised', min: 0, max: 1, step: 0.001, needsState: true },
-    { label: 'Focus', path: '/lens/focus', key: 'normalised', min: 0, max: 1, step: 0.001, needsState: true },
-    { label: 'Zoom', path: '/lens/zoom', key: 'normalised', min: 0, max: 1, step: 0.001, needsState: true },
-  ] },
-  { title: 'White balance', controls: [
-    { label: 'Kelvin', path: '/video/whiteBalance', key: 'whiteBalance', min: 2500, max: 10000, step: 50, def: 5600, int: true },
-    { label: 'Tint', path: '/video/whiteBalanceTint', key: 'whiteBalanceTint', min: -50, max: 50, step: 1, def: 0, int: true },
-  ] },
-  { title: 'Black (lift)', controls: rgb('/colorCorrection/lift', -2, 2, 0,
-    [{ label: 'Master', path: '/colorCorrection/lift', key: 'luma', min: -2, max: 2, def: 0 }]) },
-  { title: 'Gamma', controls: rgb('/colorCorrection/gamma', -4, 4, 0,
-    [{ label: 'Master', path: '/colorCorrection/gamma', key: 'luma', min: -4, max: 4, def: 0 }]) },
-  { title: 'White (gain)', controls: rgb('/colorCorrection/gain', 0, 16, 1,
-    [{ label: 'Master', path: '/colorCorrection/gain', key: 'luma', min: 0, max: 16, def: 1 }]) },
-  { title: 'Offset', controls: rgb('/colorCorrection/offset', -8, 8, 0,
-    [{ label: 'Master', path: '/colorCorrection/offset', key: 'luma', min: -8, max: 8, def: 0 }]) },
-  { title: 'Tone', controls: [
-    { label: 'Contrast', path: '/colorCorrection/contrast', key: 'adjust', min: 0, max: 2, def: 1 },
-    { label: 'Pivot', path: '/colorCorrection/contrast', key: 'pivot', min: 0, max: 1, def: 0.5 },
-    { label: 'Sat', path: '/colorCorrection/color', key: 'saturation', min: 0, max: 2, def: 1 },
-    { label: 'Hue', path: '/colorCorrection/color', key: 'hue', min: -1, max: 1, def: 0 },
-    { label: 'Luma mix', path: '/colorCorrection/lumaContribution', key: 'lumaContribution', min: 0, max: 1, def: 1 },
-  ] },
-];
-const ALL = SECTIONS.flatMap((s) => s.controls);
-const SHADING_PATHS = [...new Set(ALL.filter((c) => c.path.startsWith('/colorCorrection')).map((c) => c.path))];
+const C = {
+  iso: { path: '/video/iso', key: 'iso', label: 'ISO', list: (c) => c.capabilities['/video/supportedISOs']?.supportedISOs },
+  shutter: { path: '/video/shutter', key: 'shutterAngle', label: 'SHUTTER',
+    list: (c) => c.capabilities['/video/supportedShutters']?.shutterAngles, fmt: (v) => `${+(v / 100).toFixed(2)}°` },
+  kelvin: { path: '/video/whiteBalance', key: 'whiteBalance', label: 'WB', min: 2500, max: 10000, step: 100, def: 5600, fmt: (v) => `${v}K` },
+  tint: { path: '/video/whiteBalanceTint', key: 'whiteBalanceTint', label: 'TINT', min: -50, max: 50, step: 1, def: 0, fmt: (v) => (v > 0 ? `+${v}` : `${v}`) },
+  iris: { path: '/lens/iris', key: 'normalised', label: 'IRIS', min: 0, max: 1, fmt: (v) => `${Math.round(v * 100)}%` },
+  focus: { path: '/lens/focus', key: 'normalised', label: 'FOCUS', min: 0, max: 1 },
+  zoom: { path: '/lens/zoom', key: 'normalised', label: 'ZOOM', min: 0, max: 1 },
+  masterBlack: { path: '/colorCorrection/lift', key: 'luma', label: 'M.BLACK', min: -1, max: 1, def: 0, cls: 'm' },
+  masterWhite: { path: '/colorCorrection/gain', key: 'luma', label: 'M.GAIN', min: 0, max: 2, def: 1, fmt: (v) => `×${v.toFixed(2)}` },
+};
+
+// What "Paint reset" sends.
+const PAINT_RESET = {
+  '/colorCorrection/lift': { red: 0, green: 0, blue: 0, luma: 0 },
+  '/colorCorrection/gamma': { red: 0, green: 0, blue: 0, luma: 0 },
+  '/colorCorrection/gain': { red: 1, green: 1, blue: 1, luma: 1 },
+  '/colorCorrection/offset': { red: 0, green: 0, blue: 0, luma: 0 },
+  '/colorCorrection/contrast': { adjust: 1, pivot: 0.5 },
+  '/colorCorrection/color': { hue: 0, saturation: 1 },
+  '/colorCorrection/lumaContribution': { lumaContribution: 1 },
+};
+const SHADING_PATHS = Object.keys(PAINT_RESET);
 
 // ---------- talking to the server ----------
 async function api(method, url, body) {
@@ -199,44 +203,159 @@ if (localStorage.getItem('videoEnabled')) {
   });
 }
 
-// ---------- rendering ----------
+// ---------- rendering helpers ----------
 const $ = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (v !== undefined && v !== false) el.setAttribute(k, v === true ? '' : v);
+    else if (v !== undefined && v !== false && v !== null) el.setAttribute(k, v === true ? '' : v);
   }
   el.append(...kids.filter((k) => k != null));
   return el;
 };
+const SVG = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs = {}) => {
+  const el = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+};
 const valueOf = (cam, c) => cam.state[c.path]?.[c.key];
-const show = (c, v) => (v == null ? '—' : c.fmt ? c.fmt(v) : c.int || c.select ? String(v) : Number(v).toFixed(2));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const fmtNum = (c, v) => (v == null ? '—' : c.fmt ? c.fmt(v) : Math.abs(v) < 10 ? v.toFixed(2) : String(Math.round(v)));
 
-function controlEl(cam, c) {
-  const v = valueOf(cam, c);
-  const attrs = { 'data-path': c.path, 'data-key': c.key, class: `ctl ${c.cls || ''}` };
-  if (c.select) {
-    const opts = c.select(cam) || (v != null ? [v] : []);
-    const sel = $('select', { onchange: (e) => command(cam.id, 'PUT', c.path, { [c.key]: Number(e.target.value) }) },
-      ...opts.map((o) => $('option', { value: o, selected: o === v }, show(c, o))));
-    return $('div', attrs, $('span', {}, c.label), sel);
-  }
-  const out = $('output', {}, show(c, v));
-  const k = `${cam.id}|${c.path}|${c.key}`;
-  const input = $('input', {
-    type: 'range', min: c.min, max: c.max, step: c.step ?? 0.01, value: v ?? c.def ?? c.min,
-    onpointerdown: () => busy.add(k),
-    onpointerup: () => busy.delete(k),
-    oninput: (e) => {
-      const n = c.int ? Math.round(+e.target.value) : +e.target.value;
-      out.textContent = show(c, n);
-      throttled(cam.id, c.path, c.key, n);
-    },
-    ondblclick: () => c.def != null && throttled(cam.id, c.path, c.key, c.def),
-    title: c.def != null ? 'Double-click to reset' : undefined,
+// Drag-to-change behaviour shared by knobs and the lever.
+// getValue/setValue work in camera units; `pixels` is the travel for the full range.
+function draggable(el, cam, c, { pixels = 220, fromPoint } = {}) {
+  const key = `${cam.id}|${c.path}|${c.key}`;
+  let start = null;
+  const send = (v) => {
+    v = clamp(v, c.min, c.max);
+    if (c.int || c.step >= 1) v = Math.round(v);
+    el._set(v);
+    throttled(cam.id, c.path, c.key, v);
+  };
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    busy.add(key);
+    el.classList.add('active');
+    start = { y: e.clientY, v: el._value ?? c.def ?? c.min };
+    if (fromPoint) send(fromPoint(e));
   });
-  return $('div', attrs, $('span', {}, c.label), input, out);
+  el.addEventListener('pointermove', (e) => {
+    if (!start) return;
+    const fine = e.shiftKey ? 0.2 : 1;
+    if (fromPoint && !e.shiftKey) return send(fromPoint(e));
+    send(start.v + ((start.y - e.clientY) / pixels) * (c.max - c.min) * fine);
+  });
+  const end = () => { start = null; busy.delete(key); el.classList.remove('active'); };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const step = (c.max - c.min) / (e.shiftKey ? 400 : 100);
+    send((el._value ?? c.def ?? c.min) + (e.deltaY < 0 ? step : -step));
+  }, { passive: false });
+  el.addEventListener('dblclick', () => c.def != null && send(c.def));
+  if (c.def != null) el.title = `${c.label}: drag, scroll or double-click to reset (Shift = fine)`;
 }
+
+// Rotary knob: 270° sweep, coloured arc from the default (or minimum) to the value.
+function knob(cam, c) {
+  const R = 19, CX = 24, CY = 24, A0 = 135, SWEEP = 270;
+  const pt = (deg, r = R) => [CX + r * Math.cos((deg * Math.PI) / 180), CY + r * Math.sin((deg * Math.PI) / 180)];
+  const arcPath = (a, b) => {
+    const [x1, y1] = pt(a), [x2, y2] = pt(b);
+    return `M${x1} ${y1} A${R} ${R} 0 ${Math.abs(b - a) > 180 ? 1 : 0} ${b > a ? 1 : 0} ${x2} ${y2}`;
+  };
+  const angle = (v) => A0 + (clamp((v - c.min) / (c.max - c.min), 0, 1)) * SWEEP;
+  const s = svg('svg', { viewBox: '0 0 48 48', class: 'knob-svg' });
+  s.append(svg('path', { d: arcPath(A0, A0 + SWEEP), class: 'track' }));
+  const arc = svg('path', { class: `arc ${c.cls || ''}` });
+  const cap = svg('circle', { cx: CX, cy: CY, r: 13, class: 'cap' });
+  const tick = svg('line', { class: 'tick' });
+  s.append(arc, cap, tick);
+  const readout = $('output', {}, '—');
+  const el = $('div', { class: `knob ${c.cls || ''}`, 'data-path': c.path, 'data-key': c.key }, s, $('span', { class: 'lbl' }, c.label), readout);
+  el._ctl = c;
+  el._set = (v) => {
+    el._value = v;
+    if (v == null) { readout.textContent = '—'; return; }
+    const a = angle(v), a0 = angle(c.def ?? c.min);
+    arc.setAttribute('d', Math.abs(a - a0) < 0.5 ? '' : arcPath(Math.min(a, a0), Math.max(a, a0)));
+    const [x1, y1] = pt(a, 5), [x2, y2] = pt(a, 12);
+    tick.setAttribute('x1', x1); tick.setAttribute('y1', y1); tick.setAttribute('x2', x2); tick.setAttribute('y2', y2);
+    readout.textContent = fmtNum(c, v);
+    el.classList.toggle('moved', c.def != null && Math.abs(v - c.def) > 1e-3);
+  };
+  el._set(valueOf(cam, c));
+  draggable(el, cam, c);
+  return el;
+}
+
+// Iris lever: tall fader with an LCD readout, like the joystick on an RCP.
+function lever(cam, c) {
+  const capEl = $('div', { class: 'lever-cap' });
+  const fill = $('div', { class: 'lever-fill' });
+  const track = $('div', { class: 'lever-track' }, fill, capEl,
+    ...[0, 0.25, 0.5, 0.75, 1].map((t) => $('i', { class: 'mark', style: `bottom:${t * 100}%` })));
+  const readout = $('div', { class: 'lcd big' }, '—');
+  const el = $('div', { class: 'lever', 'data-path': c.path, 'data-key': c.key },
+    $('span', { class: 'lbl' }, c.label), readout, track);
+  el._ctl = c;
+  el._set = (v) => {
+    el._value = v;
+    readout.textContent = fmtNum(c, v);
+    const t = v == null ? 0 : clamp((v - c.min) / (c.max - c.min), 0, 1);
+    capEl.style.bottom = `calc(${t * 100}% - 12px)`;
+    fill.style.height = `${t * 100}%`;
+  };
+  el._set(valueOf(cam, c));
+  draggable(track, cam, c, {
+    fromPoint: (e) => {
+      const r = track.getBoundingClientRect();
+      return c.min + clamp((r.bottom - e.clientY) / r.height, 0, 1) * (c.max - c.min);
+    },
+  });
+  track._set = el._set; // drags update the readout too
+  Object.defineProperty(track, '_value', { get: () => el._value });
+  return el;
+}
+
+// LCD readout with step buttons (ISO, shutter, white balance, tint).
+function stepper(cam, c) {
+  const lcd = $('div', { class: 'lcd' }, '—');
+  const step = (dir) => {
+    const v = el._value;
+    let next;
+    if (c.list) {
+      const list = c.list(cam) || [];
+      if (!list.length) return;
+      // Next entry in the camera's list (works even if the current value isn't in it).
+      const i = list.indexOf(v);
+      const idx = i >= 0 ? i + dir : dir > 0 ? list.findIndex((x) => x > v) : list.findLastIndex((x) => x < v);
+      next = list[clamp(idx < 0 ? (dir > 0 ? list.length - 1 : 0) : idx, 0, list.length - 1)];
+    } else {
+      next = clamp((v ?? c.def) + dir * c.step, c.min, c.max);
+    }
+    el._set(next);
+    throttled(cam.id, c.path, c.key, next);
+  };
+  const el = $('div', { class: 'stepper', 'data-path': c.path, 'data-key': c.key },
+    $('span', { class: 'lbl' }, c.label),
+    $('button', { class: 'key sm', title: `${c.label} down`, onclick: () => step(-1) }, '◀'),
+    lcd,
+    $('button', { class: 'key sm', title: `${c.label} up`, onclick: () => step(1) }, '▶'));
+  el._ctl = c;
+  el._set = (v) => { el._value = v; lcd.textContent = fmtNum(c, v); };
+  el._set(valueOf(cam, c));
+  lcd.addEventListener('dblclick', () => { if (c.def != null) { el._set(c.def); throttled(cam.id, c.path, c.key, c.def); } });
+  return el;
+}
+
+// Lit push button (REC, BARS, LINK…).
+const key = (label, { cls = '', on = false, title, onclick, disabled } = {}) =>
+  $('button', { class: `key ${cls} ${on ? 'on' : ''}`, title, onclick, disabled }, label);
 
 // ---------- ATEM ----------
 let atem = { connected: false, inputs: [], program: [], preview: [], tally: {} };
@@ -289,36 +408,70 @@ document.getElementById('atem').addEventListener('submit', (e) => {
 document.getElementById('atem-cut').addEventListener('click', () => api('POST', '/api/atem/cut').catch((e) => alert(e.message)));
 document.getElementById('atem-auto').addEventListener('click', () => api('POST', '/api/atem/auto').catch((e) => alert(e.message)));
 
+// ---------- the RCP strip ----------
 function stripEl(cam) {
   const rec = !!cam.state['/transports/0/record']?.recording;
   const bars = !!cam.state['/camera/colorBars']?.enabled;
   const tally = tallyOf(cam);
   const product = cam.capabilities['/system/product']?.productName;
+  const number = [...cams.keys()].indexOf(cam.id) + 1;
+  const hasIris = valueOf(cam, C.iris) != null;
+  const hasFocus = valueOf(cam, C.focus) != null;
+  const hasZoom = valueOf(cam, C.zoom) != null;
+  const tab = PAINT.find((p) => p.id === (paintTab.get(cam.id) || 'black'));
+  const linked = ganged.has(cam.id);
+
   return $('section', { class: `strip ${tally !== 'None' ? tally : ''}`, 'data-id': cam.id },
-    $('div', { class: `tally ${tally}` }),
-    $('div', { class: 'head' },
-      $('span', { class: `dot ${cam.connected ? 'on' : ''}`, title: cam.connected ? 'Connected' : 'Not connected' }),
-      $('span', { class: 'name', title: cam.host }, cam.name),
-      $('label', { class: 'gang', title: 'Ganged cameras move together' },
-        $('input', { type: 'checkbox', checked: ganged.has(cam.id), onchange: (e) => {
-          e.target.checked ? ganged.add(cam.id) : ganged.delete(cam.id);
-          localStorage.setItem('ganged', JSON.stringify([...ganged]));
-        } }), 'Gang'),
+    // Header: camera number (lights with tally), name, status LED
+    $('div', { class: 'strip-head' },
+      $('div', { class: `tally ${tally}`, title: `Tally: ${tally}` }, String(number)),
+      $('div', { class: 'ident' },
+        $('div', { class: 'name', title: cam.host }, cam.name),
+        $('div', { class: 'sub' }, [product, cam.note].filter(Boolean).join(' · ') || cam.host)),
+      $('span', { class: `led ${cam.connected ? 'on' : 'off'}`, title: cam.connected ? 'Connected' : 'Not connected' }),
       $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, '×')),
-    $('div', { class: 'sub' }, [product, cam.host, cam.note].filter(Boolean).join(' · ')),
+
     previewEl(cam),
     atemRow(cam),
-    $('div', { class: 'row' },
-      $('button', { class: `rec ${rec ? 'on' : ''}`, onclick: () => command(cam.id, 'PUT', '/transports/0/record', { recording: !cam.state['/transports/0/record']?.recording }) }, rec ? '■ Stop' : '● Rec'),
-      $('button', { class: `bars ${bars ? 'on' : ''}`, onclick: () => command(cam.id, 'PUT', '/camera/colorBars', { enabled: !cam.state['/camera/colorBars']?.enabled }) }, 'Bars'),
-      $('button', { onclick: () => command(cam.id, 'PUT', '/video/whiteBalance/doAuto') }, 'AWB')),
-    ...SECTIONS.map((s) => {
-      const controls = s.controls.filter((c) => !c.needsState || valueOf(cam, c) != null);
-      return $('fieldset', {}, $('legend', {}, s.title),
-        ...(controls.length ? controls.map((c) => controlEl(cam, c)) : [$('div', { class: 'na' }, 'Not available on this camera/lens')]));
-    }),
-    $('div', { class: 'row' },
-      $('button', { onclick: () => resetShading(cam.id) }, 'Reset shading')));
+
+    // Camera settings readouts
+    $('div', { class: 'panel lcd-grid' },
+      stepper(cam, C.iso), stepper(cam, C.shutter), stepper(cam, C.kelvin), stepper(cam, C.tint)),
+
+    // Function keys
+    $('div', { class: 'keys' },
+      key(rec ? 'STOP' : 'REC', { cls: 'rec', on: rec, title: 'Record', onclick: () => command(cam.id, 'PUT', '/transports/0/record', { recording: !rec }) }),
+      key('BARS', { cls: 'bars', on: bars, title: 'Colour bars', onclick: () => command(cam.id, 'PUT', '/camera/colorBars', { enabled: !bars }) }),
+      key('AWB', { title: 'Auto white balance', onclick: () => command(cam.id, 'PUT', '/video/whiteBalance/doAuto') }),
+      key('AF', { title: 'One-push autofocus', disabled: !hasFocus, onclick: () => command(cam.id, 'PUT', '/lens/focus/doAutoFocus') })),
+
+    // Paint: page keys + four knobs
+    $('div', { class: 'panel paint' },
+      $('div', { class: 'tabs' }, ...PAINT.map((p) => $('button', {
+        class: `tab ${p.id === tab.id ? 'on' : ''}`,
+        onclick: () => { paintTab.set(cam.id, p.id); rerenderStrip(cam.id); },
+      }, p.title))),
+      $('div', { class: 'knobs' }, ...tab.controls.map((c) => knob(cam, c)))),
+
+    // Lever + master knobs
+    $('div', { class: 'panel lever-area' },
+      lever(cam, hasIris ? C.iris : C.masterWhite),
+      $('div', { class: 'lever-side' },
+        knob(cam, C.masterBlack),
+        hasIris ? knob(cam, C.masterWhite) : null,
+        hasFocus ? knob(cam, C.focus) : null,
+        hasZoom ? knob(cam, C.zoom) : null)),
+
+    // Footer
+    $('div', { class: 'keys' },
+      key('LINK', { cls: 'link', on: linked, title: 'Linked cameras move together', onclick: () => {
+        linked ? ganged.delete(cam.id) : ganged.add(cam.id);
+        localStorage.setItem('ganged', JSON.stringify([...ganged]));
+        rerenderStrip(cam.id);
+      } }),
+      key('PAINT RESET', { cls: 'wide', title: 'Reset all paint to defaults', onclick: () => {
+        if (confirm(`Reset all paint on ${cam.name}?`)) resetShading(cam.id);
+      } })));
 }
 
 function renderAll() {
@@ -333,45 +486,37 @@ function rerenderStrip(id) {
   if (old && cams.has(id)) old.replaceWith(stripEl(cams.get(id)));
 }
 
-// Update values in place so sliders being dragged elsewhere are not disturbed.
+// Update values in place so a control being dragged is not disturbed.
 function updateValues(id, delta) {
   const strip = document.querySelector(`.strip[data-id="${id}"]`);
   const cam = cams.get(id);
   if (!strip) return;
-  // Record/tally/bars changed, or a lens control appeared -> redraw the strip
-  // (unless the user is dragging one of its sliders).
+  // Record/bars/tally changed, or a lens control appeared -> redraw the strip
+  // (unless the user is dragging one of its controls).
   const STATUS = ['/transports/0/record', '/camera/colorBars', '/camera/tallyStatus'];
   const LENS = ['/lens/iris', '/lens/focus', '/lens/zoom'];
   const redraw = Object.keys(delta).some((p) =>
-    STATUS.includes(p) || (LENS.includes(p) && !strip.querySelector(`[data-path="${p}"]`)));
+    STATUS.includes(p) || (LENS.includes(p) && delta[p]?.normalised != null && !strip.querySelector(`[data-path="${p}"]`)));
   if (redraw && ![...busy].some((k) => k.startsWith(id + '|'))) return rerenderStrip(id);
   for (const path of Object.keys(delta)) {
     for (const el of strip.querySelectorAll(`[data-path="${path}"]`)) {
-      const c = ALL.find((x) => x.path === path && x.key === el.dataset.key);
+      const c = el._ctl;
       if (!c || busy.has(`${id}|${path}|${c.key}`)) continue;
       const v = valueOf(cam, c);
-      if (v == null) continue;
-      const input = el.querySelector('input, select');
-      input.value = v;
-      const out = el.querySelector('output');
-      if (out) out.textContent = show(c, v);
+      if (v != null) el._set(v);
     }
   }
 }
 
-// ---------- shading helpers ----------
+// ---------- paint helpers ----------
 function resetShading(id) {
-  for (const path of SHADING_PATHS) {
-    const body = {};
-    for (const c of ALL.filter((x) => x.path === path)) body[c.key] = c.def;
-    command(id, 'PUT', path, body);
-  }
+  for (const [path, body] of Object.entries(PAINT_RESET)) command(id, 'PUT', path, body);
 }
 
 document.getElementById('copy-btn').addEventListener('click', async () => {
   const src = cams.get(document.getElementById('copy-src').value);
   const targets = [...ganged].filter((g) => g !== src?.id && cams.has(g));
-  if (!src || !targets.length) return alert('Pick a source camera and gang at least one other camera.');
+  if (!src || !targets.length) return alert('Pick a source camera and LINK at least one other camera.');
   for (const path of SHADING_PATHS) {
     if (src.state[path]) await api('PUT', `/api/group/control${path}`, { ids: targets, body: src.state[path] });
   }

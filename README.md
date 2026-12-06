@@ -23,11 +23,11 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 
 ## Features
 
-- **One strip per camera:** tally, record, color bars, auto white balance, video preview.
+- **Broadcast-style RCP strip per camera:** tally-lit camera number, LCD readouts with step keys (ISO, shutter, white balance, tint), lit function keys (REC, BARS, AWB, AF), paint knobs by page (black, gamma, white, offset, tone) and an iris lever with master black and master gain. Knobs: drag, scroll, double-click to reset, Shift for fine.
 - **Exposure:** ISO, gain and shutter (choices come from the camera), plus iris, focus and zoom when the lens reports them.
 - **White balance:** Kelvin and tint.
 - **Shading:** lift, gamma, gain and offset (master plus R/G/B), contrast and pivot, saturation, hue, luma mix. Double-click any slider to reset it.
-- **Gang and match:** tick Gang on several cameras to move them together, or copy one camera's shading to the others.
+- **Link and match:** press LINK on several cameras to move them together, or copy one camera's shading to the others.
 - **ATEM:** live program and preview including keyers. Tally is sent to the cameras' own tally lights. PVW and PGM per camera, plus CUT and AUTO.
 - **Video:** a preview from each camera's USB webcam output, and a large multiview (for example the ATEM's multiview over USB).
 - **Live sync:** changes made on the camera itself show up in the panel.
@@ -59,6 +59,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | `src/atem.js` | ATEM link: tally and switching |
 | `public/` | The panel (plain HTML/CSS/JS, no build step) |
 | `test/` | Protocol tests (`npm test`) |
+| `tools/mockcam.mjs` | Fake camera for developing without hardware |
 | `docs/SPEC.md` | Specification, feature set and roadmap |
 
 ## Roadmap
@@ -72,3 +73,13 @@ New camera drivers are welcome. Each one implements the small interface describe
 ## License
 
 [MIT](LICENSE). Uses [atem-connection](https://github.com/nrkno/sofie-atem-connection) (MIT) and [@stoprocent/noble](https://github.com/stoprocent/noble) (MIT).
+
+## Developing without hardware
+
+`tools/mockcam.mjs` is a fake Blackmagic network camera (REST and websocket):
+
+```
+node tools/mockcam.mjs 8421 "Mock Cam A"
+```
+
+Then add a camera with host `127.0.0.1:8421`. Run several on different ports to try linking, copying shading and tally.
