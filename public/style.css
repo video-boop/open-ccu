@@ -248,3 +248,9 @@ button.pgm.live { background: linear-gradient(#ff6060, #c41c1c); color: #fff; bo
   background: linear-gradient(#383c42, #2a2d32); border: 1px solid #111; border-radius: 4px; padding: 4px 9px;
   box-shadow: 0 1px 0 #4a4f56 inset, 0 1px 2px #0008;
 }
+#panels-panel[hidden] { display: none; }
+.mono { font-family: var(--mono); font-size: 11px; }
+.surf-card { display: grid; gap: 6px; padding: 8px; border-radius: 6px; background: var(--face); }
+.surf-card textarea { width: 100%; background: var(--groove); color: var(--lcd); border: 1px solid var(--edge); border-radius: 4px; font: 11px/1.35 var(--mono); padding: 6px; }
+.lut-panel button:not(.key):not(.x) { background: linear-gradient(#383c42, #2a2d32); border: 1px solid #111; border-radius: 4px; padding: 4px 9px; box-shadow: 0 1px 0 #4a4f56 inset, 0 1px 2px #0008; }
+.lut-section > .dim { max-width: 900px; }

@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test test/ccu.test.js test/visca.test.js test/lut.test.js"
+    "test": "node --test test/ccu.test.js test/visca.test.js test/lut.test.js test/surfaces.test.js"
   },
   "license": "MIT",
   "optionalDependencies": {

@@ -114,7 +114,7 @@ export function createActions(registry, atem, tallyOf) {
   }
 
   // Returns true when handled.
-  return async function handle(req, res, url) {
+  async function handle(req, res, url) {
     const p = url.pathname;
     const json = (code, data) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
     if (p === '/api/status' && req.method === 'GET') {
@@ -148,4 +148,33 @@ export function createActions(registry, atem, tallyOf) {
     await run(cam, action, args, url.searchParams);
     return json(200, { ok: true, camera: cam.name, action: [action, ...args].join('/') }), true;
   };
+
+  // Run an action string from a hardware panel mapping, e.g. "cam/2/iso/up",
+  // "cam/sel/black/down?step=0.01", "atem/cut", "select/3". "sel" means the
+  // camera currently selected on that panel.
+  handle.perform = async (spec, ctx = {}) => {
+    const [pathPart, qs] = String(spec).split('?');
+    const parts = pathPart.split('/').filter(Boolean).map(decodeURIComponent);
+    const query = new URLSearchParams(qs || '');
+    if (parts[0] === 'select') return ctx.select?.(Number(parts[1]));
+    if (parts[0] === 'atem') {
+      const a = parts[1];
+      if (a === 'cut') return atem.cut();
+      if (a === 'auto') return atem.auto();
+      if (a === 'pvw' || a === 'pgm') return a === 'pvw' ? atem.setPreview(Number(parts[2])) : atem.setProgram(Number(parts[2]));
+      throw err(400, `Unknown ATEM action ${a}`);
+    }
+    if (parts[0] !== 'cam') throw err(400, `Unknown action "${spec}"`);
+    const sel = parts[1] === 'sel' ? String(ctx.selected ?? '') : parts[1];
+    if (sel === 'all') {
+      const cams = list().filter((c) => c.connected);
+      return Promise.allSettled(cams.map((c) => run(c, parts[2], parts.slice(3), query)));
+    }
+    const cam = find(sel);
+    if (!cam) throw err(404, `No camera "${sel}"`);
+    return run(cam, parts[2], parts.slice(3), query);
+  };
+  handle.find = find;
+  handle.status = (cam) => status(cam, list().indexOf(cam) + 1);
+  return handle;
 }

@@ -41,6 +41,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
   - **LUT routing (LUTs button):** a **global/master LUT** on a master device (AJA ColorBox, or a HyperDeck's display LUT), plus a **per-camera LUT** applied in the preview or on that camera's own LUT device (for example a ColorBox per input). Previews show the camera LUT with the global LUT stacked on top. A device serves one layer at a time.
   - **Viewing LUTs:** import `.cube` files and pick one per preview. It's drawn in the browser with WebGL2, so it changes only what you see, never the camera output.
 - **RED strip:** running timecode, clip length, frame rate, format, codec, shutter, aperture, ND and applied LUT. ISO, white balance, tint and record are controllable, as are camera LUT on/off for SDI 1 and SDI 2. Tally from the ATEM drives the RED tally (tally 1 red for program, tally 2 green for preview).
+- **Hardware panels:** Blackmagic ATEM Camera Control Panel / Micro Camera Panel (Open CCU follows the ATEM and drives any camera), SKAARHOJ (Raw Panel), Cyanview and multiviewers (TSL 3.1 tally out), MIDI controllers with learn mode, and gamepads for PTZ. See [docs/PANELS.md](docs/PANELS.md).
 - **Stream Deck / Companion:** every action is one HTTP POST (`/api/cam/2/rec/toggle`, `/api/cam/Pulpit/preset/3`), plus `/api/status` for feedback. See [docs/STREAMDECK.md](docs/STREAMDECK.md).
 - **Live sync:** changes made on the camera itself show up in the panel.
 
@@ -87,12 +88,13 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | `src/protocol/visca.js` | VISCA command builder and reply parser |
 | `src/atem.js` | ATEM link: tally and switching |
 | `src/actions.js` | Button-friendly action API for Stream Deck / Companion |
+| `src/surfaces.js` | Hardware panels: ATEM camera-panel follower, SKAARHOJ Raw Panel, TSL 3.1 tally out |
 | `src/lutrouting.js`, `src/lutdevices.js` | Global + per-camera LUT routing; AJA ColorBox and HyperDeck LUT devices |
 | `src/library.js` | Look library (.cset) and viewing LUTs (.cube), stored in `looks/` and `luts/` |
 | `public/lut.js` | .cube parser and WebGL2 LUT renderer for previews |
 | `public/` | The panel (plain HTML/CSS/JS, no build step) |
 | `test/` | Protocol tests (`npm test`) |
-| `tools/mockcam.mjs`, `tools/mockptz.mjs`, `tools/mockred.mjs`, `tools/mockcolorbox.mjs` | Fake Blackmagic, PTZ and RED cameras and a fake AJA ColorBox for developing without hardware |
+| `tools/mockcam.mjs`, `tools/mockptz.mjs`, `tools/mockred.mjs`, `tools/mockcolorbox.mjs` | Fake Blackmagic, PTZ and RED cameras and a fake AJA ColorBox for developing without hardware (also `tools/mockskaarhoj.mjs`, `tools/tsllisten.mjs`) |
 | `docs/SPEC.md` | Specification, feature set and roadmap |
 
 ## Roadmap

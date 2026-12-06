@@ -126,9 +126,11 @@ Status: ✅ built · 🧪 built, not yet tested on hardware · 🔜 next · 📋
 |---|---|
 | Stream Deck / Bitfocus Companion: HTTP actions (`/api/cam/{n}/{action}`) and `/api/status` | ✅ tested against fake cameras ([guide](STREAMDECK.md)) |
 | Native Companion module with live feedbacks | 📋 |
-| USB joystick or gamepad for PTZ, through the browser Gamepad API | 📋 |
-| MIDI controllers for iris and shading knobs | 📋 |
-| Skaarhoj and PTZOptics SuperJoy as a VISCA passthrough | 📋 |
+| Blackmagic ATEM Camera Control Panel / Micro Camera Panel → any camera (ATEM follower) | 🧪 ([PANELS.md](PANELS.md)) |
+| SKAARHOJ Raw Panel (keys, encoders, faders, LEDs, displays) | 🧪 tested with fake panel |
+| TSL 3.1 tally out (Cyanview, multiviewers, UMD) | 🧪 |
+| MIDI controllers (learn mode), gamepad PTZ | 🧪 |
+| VISCA-over-IP input for PTZ joysticks | 📋 |
 
 ---
 

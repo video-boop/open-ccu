@@ -24,6 +24,19 @@ export class AtemLink extends EventEmitter {
     atem.on('error', () => {}); // reconnects on its own
     atem.on('connected', () => { this.connected = true; this.read(); });
     atem.on('disconnected', () => { this.connected = false; this.program = []; this.preview = []; this.emitStatus(); });
+    // Camera control changes made on the ATEM (Camera Control Panel, Micro Camera
+    // Panel, ATEM Software Control's camera page) arrive as CCdP commands.
+    atem.on('receivedCommands', (cmds) => {
+      for (const c of cmds) {
+        if (c.constructor?.rawName !== 'CCdP') continue;
+        const p = c.properties || {};
+        this.emit('ccu', {
+          source: c.source, category: c.category, parameter: c.parameter,
+          values: p.type === 0 ? (p.boolData || []).map(Number) : p.type === 5 ? [p.stringData] : (p.numberData || []),
+          type: p.type,
+        });
+      }
+    });
     atem.on('stateChanged', (_state, paths) => {
       if (paths.some((p) => p.startsWith('video') || p.startsWith('inputs'))) this.read();
     });

@@ -1046,3 +1046,210 @@ if (new URLSearchParams(location.search).has('demo')) {
   setTimeout(start, 800);
   if (new URLSearchParams(location.search).get('panel') === 'luts') setTimeout(() => document.getElementById('lut-btn').click(), 1200);
 }
+
+// ---------- Hardware panels (Panels button) ----------
+let surf = { atemFollow: {}, tsl: [], skaarhoj: [], panels: [], lastCcu: [], profiles: [] };
+const putSurf = (body) => api('PUT', '/api/surfaces', body).catch((e) => alert(e.message));
+
+// Example SKAARHOJ mapping: camera select keys, PVW/PGM, REC, encoders for paint.
+const SKAARHOJ_EXAMPLE = {
+  1: 'select/1', 2: 'select/2', 3: 'select/3', 4: 'select/4', 5: 'select/5', 6: 'select/6',
+  10: 'cam/sel/pvw', 11: 'cam/sel/pgm', 12: 'atem/cut', 13: 'cam/sel/rec/toggle',
+  20: 'cam/sel/iso/{dir}', 21: 'cam/sel/wb/{dir}', 22: 'cam/sel/black/{dir}', 23: 'cam/sel/gain/{dir}',
+  30: 'cam/sel/iris/{abs}', 40: 'cam/sel/awb', 41: 'cam/sel/af',
+};
+
+function renderPanelsPanel() {
+  const panel = document.getElementById('panels-panel');
+  if (panel.hidden) return;
+  // Don't redraw while someone is typing a mapping or an address.
+  if (panel.contains(document.activeElement) && /TEXTAREA|INPUT/.test(document.activeElement.tagName)) return;
+  const row = (...kids) => $('div', { class: 'lut-row' }, ...kids);
+  panel.replaceChildren(
+    // Blackmagic ATEM camera panels
+    $('div', { class: 'lut-section' },
+      $('div', { class: 'lbl' }, 'BLACKMAGIC ATEM CAMERA PANELS'),
+      $('div', { class: 'dim' }, 'ATEM Camera Control Panel, Micro Camera Panel and ATEM Software Control talk to the ATEM. Cameras ticked here follow their moves over their own connection (IP, RED, PTZ, Bluetooth). Leave SDI-connected Blackmagic cameras unticked: the ATEM already controls them.'),
+      ...[...cams.values()].map((cam) => row(
+        $('span', { class: 'lut-cam' }, cam.name),
+        $('span', { class: 'dim' }, cam.atemInput ? `ATEM input ${cam.atemInput}` : 'set an ATEM input on the strip first'),
+        $('label', { class: 'chk' }, $('input', { type: 'checkbox', disabled: !cam.atemInput, checked: !!surf.atemFollow[cam.id],
+          onchange: (e) => putSurf({ atemFollow: { [cam.id]: e.target.checked } }) }), 'Follow ATEM panel'))),
+      surf.lastCcu.length ? $('div', { class: 'dim mono' }, 'Last from ATEM: ' + surf.lastCcu.slice(0, 4).map((c) => `in ${c.source} ${c.category}.${c.parameter}→${c.path || '–'}`).join('  ·  ')) : null),
+
+    // SKAARHOJ
+    $('div', { class: 'lut-section' },
+      $('div', { class: 'lbl' }, 'SKAARHOJ (RAW PANEL)'),
+      $('div', { class: 'dim' }, 'Put the panel in Raw Panel mode. Map hardware component numbers (HWC) to actions: select/N, cam/sel/…, cam/2/…, atem/cut. Encoders: {dir}. Faders: {abs} (0–100). Press a key to see its number below.'),
+      ...surf.skaarhoj.map((s, i) => {
+        const st = surf.panels[i] || {};
+        const ta = $('textarea', { rows: 6, cols: 60, spellcheck: false }, JSON.stringify(s.map || {}, null, 1));
+        return $('div', { class: 'surf-card' },
+          row($('span', { class: `dot ${st.connected ? 'on' : ''}` }), $('span', { class: 'lut-cam' }, s.host),
+            $('span', { class: 'dim' }, [st.model, st.connected ? `selected CAM ${st.selected}` : 'not connected', st.error].filter(Boolean).join(' · ')),
+            $('button', { class: 'x', title: 'Remove panel', onclick: () => confirm(`Remove ${s.host}?`) && putSurf({ skaarhoj: surf.skaarhoj.filter((_, j) => j !== i) }) }, '×')),
+          ta,
+          row(
+            $('button', { onclick: () => {
+              let map;
+              try { map = JSON.parse(ta.value); } catch { return alert('Mapping is not valid JSON'); }
+              putSurf({ skaarhoj: surf.skaarhoj.map((x, j) => (j === i ? { ...x, map } : x)) });
+            } }, 'Save mapping'),
+            $('button', { onclick: () => { ta.value = JSON.stringify(SKAARHOJ_EXAMPLE, null, 1); } }, 'Load example'),
+            $('span', { class: 'dim mono' }, (st.lastTriggers || []).slice(0, 4).map((t) => t.line).join('  ') || 'No triggers yet')));
+      }),
+      $('form', { class: 'lut-row', onsubmit: (e) => {
+        e.preventDefault();
+        const host = e.target.host.value.trim();
+        putSurf({ skaarhoj: [...surf.skaarhoj, { host, map: SKAARHOJ_EXAMPLE }] }).then(() => e.target.reset());
+      } }, $('input', { name: 'host', placeholder: 'Panel IP (port 9923)', required: true, size: 18 }), $('button', {}, 'Add SKAARHOJ panel'))),
+
+    // TSL tally out (Cyanview, multiviewers)
+    $('div', { class: 'lut-section' },
+      $('div', { class: 'lbl' }, 'TALLY OUT (TSL 3.1 UDP): CYANVIEW, MULTIVIEWERS, UMD'),
+      ...surf.tsl.map((t, i) => row($('span', { class: 'lut-cam' }, t.host), $('span', { class: 'dim' }, `${t.profile} · address = ${t.addressBy === 'atem' ? 'ATEM input' : 'camera number'}`),
+        $('button', { class: 'x', onclick: () => putSurf({ tsl: surf.tsl.filter((_, j) => j !== i) }) }, '×'))),
+      $('form', { class: 'lut-row', onsubmit: (e) => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.target));
+        putSurf({ tsl: [...surf.tsl, f] }).then(() => e.target.reset());
+      } },
+        $('input', { name: 'host', placeholder: 'ip:port (e.g. RCP IP:4000)', required: true, size: 22 }),
+        $('select', { name: 'profile' }, ...surf.profiles.map((p) => $('option', { value: p }, p === 'cyanview' ? 'Cyanview (green=tally 1, red=tally 2)' : 'Standard (red=tally 1, green=tally 2)'))),
+        $('select', { name: 'addressBy' }, $('option', { value: 'panel' }, 'Address = camera number'), $('option', { value: 'atem' }, 'Address = ATEM input')),
+        $('button', {}, 'Add tally target'))),
+
+    // Browser-side: MIDI and gamepad
+    $('div', { class: 'lut-section' },
+      $('div', { class: 'lbl' }, 'MIDI CONTROLLERS (THIS BROWSER)'),
+      row(
+        key(midi.access ? 'MIDI ON' : 'ENABLE MIDI', { cls: 'link', on: !!midi.access, onclick: enableMidi }),
+        key(midi.learn ? 'MOVE A CONTROL…' : 'LEARN', { cls: 'rec', on: !!midi.learn, disabled: !midi.access, onclick: startLearn,
+          title: 'Click, move a knob/fader/button on the MIDI device, then click the panel control it should drive' }),
+        $('span', { class: 'dim' }, midi.access ? `${midi.inputs.join(', ') || 'no MIDI devices'} · ${Object.keys(midi.bindings).length} mapped` : 'X-Touch Mini, nanoKONTROL, any class-compliant MIDI controller (Chrome/Edge)')),
+      ...Object.entries(midi.bindings).map(([src, b]) => row($('span', { class: 'dim mono' }, src), $('span', {}, `→ ${cams.get(b.camId)?.name || '?'} · ${b.label}`),
+        $('button', { class: 'x', onclick: () => { delete midi.bindings[src]; saveMidi(); renderPanelsPanel(); } }, '×'))),
+      $('div', { class: 'lbl' }, 'GAMEPAD / JOYSTICK PTZ (THIS BROWSER)'),
+      row(
+        $('select', { onchange: (e) => { pad.camId = e.target.value; localStorage.setItem('padCam', pad.camId); } },
+          $('option', { value: '' }, 'Gamepad off'),
+          ...[...cams.values()].filter((c) => c.kind === 'ptz').map((c) => $('option', { value: c.id, selected: c.id === pad.camId }, c.name))),
+        $('span', { class: 'dim' }, `${pad.name || 'Press a button on the gamepad to connect'} · left stick pan/tilt, right stick zoom, A/B/X/Y presets 1–4, LB/RB change camera`))));
+}
+
+async function refreshSurfaces(state) {
+  surf = state || await api('GET', '/api/surfaces');
+  renderPanelsPanel();
+}
+document.getElementById('panels-btn').addEventListener('click', () => {
+  const p = document.getElementById('panels-panel');
+  p.hidden = !p.hidden;
+  document.getElementById('panels-btn').classList.toggle('on', !p.hidden);
+  renderPanelsPanel();
+});
+events.addEventListener('surfaces', (e) => refreshSurfaces(JSON.parse(e.data)));
+refreshSurfaces();
+
+// ---------- MIDI (Web MIDI) with learn ----------
+const midi = { access: null, inputs: [], learn: null, bindings: JSON.parse(localStorage.getItem('midiBindings') || '{}'), last: {} };
+const saveMidi = () => localStorage.setItem('midiBindings', JSON.stringify(midi.bindings));
+
+async function enableMidi() {
+  if (!navigator.requestMIDIAccess) return alert('This browser has no Web MIDI. Use Chrome or Edge.');
+  try {
+    midi.access = await navigator.requestMIDIAccess();
+    const hook = () => {
+      midi.inputs = [];
+      for (const input of midi.access.inputs.values()) { input.onmidimessage = onMidi; midi.inputs.push(input.name); }
+      renderPanelsPanel();
+    };
+    midi.access.onstatechange = hook;
+    hook();
+  } catch (e) { alert(`MIDI not available: ${e.message}`); }
+}
+
+function startLearn() { midi.learn = { src: null }; renderPanelsPanel(); }
+
+// Learn, step 2: the next click on a panel control becomes the target.
+document.addEventListener('click', (e) => {
+  if (!midi.learn?.src) return;
+  const strip = e.target.closest('.strip');
+  const ctlEl = e.target.closest('[data-path][data-key]');
+  const btn = e.target.closest('button.key, .atem-row button, .stepper button');
+  if (!strip || (!ctlEl && !btn)) return;
+  e.preventDefault(); e.stopPropagation();
+  const camId = strip.dataset.id;
+  const b = ctlEl && ctlEl._ctl && !btn
+    ? { kind: 'ctl', camId, path: ctlEl.dataset.path, key: ctlEl.dataset.key, label: ctlEl._ctl.label }
+    : { kind: 'button', camId, title: btn.title || '', text: btn.textContent, label: btn.title || btn.textContent };
+  midi.bindings[midi.learn.src] = b;
+  saveMidi();
+  midi.learn = null;
+  renderPanelsPanel();
+}, true);
+
+function onMidi(msg) {
+  const [st, d1, d2 = 0] = msg.data;
+  const type = st & 0xf0, ch = (st & 0x0f) + 1;
+  const src = type === 0xb0 ? `CC ${ch}/${d1}` : type === 0x90 || type === 0x80 ? `NOTE ${ch}/${d1}` : null;
+  if (!src) return;
+  const on = type === 0x90 && d2 > 0;
+  if (midi.learn && !midi.learn.src) {
+    if (type === 0x80 || (type === 0x90 && !on)) return; // learn on press, not release
+    midi.learn.src = src;
+    document.querySelector('#panels-panel .key.rec')?.replaceChildren('NOW CLICK A CONTROL');
+    return;
+  }
+  const b = midi.bindings[src];
+  if (!b) return;
+  const strip = document.querySelector(`.strip[data-id="${b.camId}"]`);
+  if (!strip) return;
+  if (b.kind === 'button') {
+    if (type === 0xb0 ? d2 < 64 : !on) return; // press only
+    const btn = [...strip.querySelectorAll('button')].find((x) => (b.title && x.title === b.title) || x.textContent === b.text);
+    btn?.click();
+    return;
+  }
+  const el = strip.querySelector(`[data-path="${b.path}"][data-key="${b.key}"]`);
+  const c = el?._ctl;
+  if (!c) return;
+  if (c.list || el.classList.contains('stepper')) {
+    // Steppers (ISO, shutter, WB): turning up/down steps through values.
+    const prev = midi.last[src] ?? d2; midi.last[src] = d2;
+    if (d2 === prev) return;
+    el.querySelector(d2 > prev ? 'button[title$="up"]' : 'button[title$="down"]')?.click();
+    return;
+  }
+  const v = c.min + (d2 / 127) * (c.max - c.min);
+  el._set(v);
+  throttled(b.camId, b.path, b.key, +v.toFixed(4));
+}
+
+// ---------- Gamepad / joystick PTZ ----------
+const pad = { camId: localStorage.getItem('padCam') || '', name: '', last: { pan: 0, tilt: 0, zoom: 0 }, buttons: [] };
+const dz = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
+function pollPad() {
+  const gp = [...(navigator.getGamepads?.() || [])].find(Boolean);
+  if (gp && pad.name !== gp.id) { pad.name = gp.id; renderPanelsPanel(); }
+  if (gp && pad.camId && cams.has(pad.camId)) {
+    const speed = ptzSpeed.get(pad.camId) ?? 0.6;
+    const now = { pan: +(dz(gp.axes[0] || 0) * speed).toFixed(2), tilt: +(-dz(gp.axes[1] || 0) * speed).toFixed(2), zoom: +(-dz(gp.axes[3] || 0)).toFixed(2) };
+    const moved = ['pan', 'tilt', 'zoom'].filter((k) => Math.abs(now[k] - pad.last[k]) >= 0.05 || (now[k] === 0 && pad.last[k] !== 0));
+    if (moved.length) { sendMove(pad.camId, Object.fromEntries(moved.map((k) => [k, now[k]]))); moved.forEach((k) => { pad.last[k] = now[k]; }); }
+    gp.buttons.forEach((b, i) => {
+      if (b.pressed && !pad.buttons[i]) {
+        if (i <= 3) api('POST', `/api/cameras/${pad.camId}/control/ptz/presets/${i + 1}/recall`).catch(() => {});
+        if (i === 4 || i === 5) {
+          const ptz = [...cams.values()].filter((c) => c.kind === 'ptz');
+          const at = ptz.findIndex((c) => c.id === pad.camId);
+          pad.camId = ptz[(at + (i === 5 ? 1 : -1) + ptz.length) % ptz.length]?.id || pad.camId;
+          localStorage.setItem('padCam', pad.camId); renderPanelsPanel();
+        }
+      }
+      pad.buttons[i] = b.pressed;
+    });
+  }
+  requestAnimationFrame(pollPad);
+}
+window.addEventListener('gamepadconnected', () => renderPanelsPanel());
+requestAnimationFrame(pollPad);
