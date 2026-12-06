@@ -124,7 +124,8 @@ Status: ✅ built · 🧪 built, not yet tested on hardware · 🔜 next · 📋
 ### 4.5 Control surfaces
 | Feature | Status |
 |---|---|
-| Stream Deck / Bitfocus Companion: HTTP actions and feedbacks | 🔜 |
+| Stream Deck / Bitfocus Companion: HTTP actions (`/api/cam/{n}/{action}`) and `/api/status` | ✅ tested against fake cameras ([guide](STREAMDECK.md)) |
+| Native Companion module with live feedbacks | 📋 |
 | USB joystick or gamepad for PTZ, through the browser Gamepad API | 📋 |
 | MIDI controllers for iris and shading knobs | 📋 |
 | Skaarhoj and PTZOptics SuperJoy as a VISCA passthrough | 📋 |

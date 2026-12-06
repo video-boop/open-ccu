@@ -19,7 +19,7 @@ Open http://127.0.0.1:8420 in Chrome or Edge. You need Node.js 22 or later.
 2. **Connect the ATEM** (optional): enter the switcher's IP, then pick each camera's ATEM input on its strip.
 3. **Enable video** (optional): allow camera access to see USB-connected cameras and the ATEM webcam output.
 
-To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0`. There's no login yet, so only do this on a network you trust.
+To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0`. There's no login yet, so only do this on a network you trust. Requests from other websites open in your browser are always blocked.
 
 ## Features
 
@@ -35,6 +35,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
   - **Display LUT keys** per output (LCD, SDI, HDMI, USB, VF, stream) on Blackmagic network cameras. They follow LINK.
   - **Look library:** save the camera's current settings as a camera preset (SAVE), copy it into Open CCU (→LIB), or import `.cset` files. Then **Apply to linked** to load it on every linked camera. You're asked first, with a warning if a camera is live.
   - **Viewing LUTs:** import `.cube` files and pick one per preview. It's drawn in the browser with WebGL2, so it changes only what you see, never the camera output.
+- **Stream Deck / Companion:** every action is one HTTP POST (`/api/cam/2/rec/toggle`, `/api/cam/Pulpit/preset/3`), plus `/api/status` for feedback. See [docs/STREAMDECK.md](docs/STREAMDECK.md).
 - **Live sync:** changes made on the camera itself show up in the panel.
 
 ## Supported hardware
@@ -65,6 +66,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | `src/drivers/visca.js` | PTZ driver (VISCA over TCP / Sony VISCA over IP) |
 | `src/protocol/visca.js` | VISCA command builder and reply parser |
 | `src/atem.js` | ATEM link: tally and switching |
+| `src/actions.js` | Button-friendly action API for Stream Deck / Companion |
 | `src/library.js` | Look library (.cset) and viewing LUTs (.cube), stored in `looks/` and `luts/` |
 | `public/lut.js` | .cube parser and WebGL2 LUT renderer for previews |
 | `public/` | The panel (plain HTML/CSS/JS, no build step) |

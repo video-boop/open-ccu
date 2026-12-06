@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Registry } from './src/registry.js';
 import { AtemLink } from './src/atem.js';
 import { createLibrary } from './src/library.js';
+import { createActions } from './src/actions.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -68,6 +69,18 @@ registry.on('change', (delta) => broadcast('change', delta));
 registry.on('list', () => broadcast('list', registry.list()));
 if (settings.atem?.host) atem.connect(settings.atem.host);
 const library = createLibrary(ROOT, registry, (kind) => broadcast('library', { kind }));
+const serverTally = (cam) => (cam.atemInput && atem.connected ? atem.tallyFor(cam.atemInput) : cam.state['/camera/tallyStatus']?.status) || 'None';
+const actions = createActions(registry, atem, serverTally);
+
+// Only this page (or tools like Companion, which send no Origin) may change things.
+// Blocks other websites open in the same browser from driving the cameras.
+function crossSite(req) {
+  if (req.method === 'GET' || req.method === 'HEAD') return false;
+  if (req.headers['sec-fetch-site'] === 'cross-site') return true;
+  const origin = req.headers.origin;
+  if (!origin || origin === 'null') return !!origin;
+  try { return new URL(origin).host !== req.headers.host; } catch { return true; }
+}
 
 // ---------- requests ----------
 async function control(id, method, path, body) {
@@ -89,6 +102,8 @@ const server = createServer(async (req, res) => {
       req.on('close', () => clients.delete(res));
       return;
     }
+    if (p.startsWith('/api/') && crossSite(req)) return send(res, 403, { error: 'Cross-site request blocked' });
+    if (await actions(req, res, url)) return;
     if (await library(req, res, p)) return;
     if (p === '/api/cameras' && req.method === 'GET') return send(res, 200, registry.list());
     if (p === '/api/cameras' && req.method === 'POST') return send(res, 201, registry.describe(registry.add(await readBody(req))));
