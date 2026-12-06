@@ -29,15 +29,24 @@ export function parseCube(text) {
 const VERT = `#version 300 es
 in vec2 pos; out vec2 uv;
 void main() { uv = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5); gl_Position = vec4(pos, 0.0, 1.0); }`;
+// Up to two LUTs in series: A (the camera's own LUT), then B (the global/master LUT).
 const FRAG = `#version 300 es
 precision highp float; precision highp sampler3D;
 in vec2 uv; out vec4 color;
-uniform sampler2D video; uniform sampler3D lut; uniform float size; uniform vec3 dmin; uniform vec3 dmax; uniform float split;
+uniform sampler2D video;
+uniform sampler3D lutA; uniform float sizeA; uniform vec3 minA; uniform vec3 maxA; uniform bool useA;
+uniform sampler3D lutB; uniform float sizeB; uniform vec3 minB; uniform vec3 maxB; uniform bool useB;
+uniform float split;
+vec3 apply(sampler3D l, float size, vec3 lo, vec3 hi, vec3 c) {
+  vec3 n = clamp((c - lo) / (hi - lo), 0.0, 1.0);
+  return texture(l, n * ((size - 1.0) / size) + 0.5 / size).rgb;
+}
 void main() {
   vec3 c = texture(video, uv).rgb;
-  vec3 n = clamp((c - dmin) / (dmax - dmin), 0.0, 1.0);
-  vec3 graded = texture(lut, n * ((size - 1.0) / size) + 0.5 / size).rgb;
-  color = vec4(uv.x < split ? c : graded, 1.0);
+  vec3 g = c;
+  if (useA) g = apply(lutA, sizeA, minA, maxA, g);
+  if (useB) g = apply(lutB, sizeB, minB, maxB, g);
+  color = vec4(uv.x < split ? c : g, 1.0);
 }`;
 
 function compile(gl, type, src) {
@@ -48,7 +57,7 @@ function compile(gl, type, src) {
   return s;
 }
 
-// Draw `video` into `canvas` through `lut` until the canvas leaves the page or stop() is called.
+// Draw `video` into `canvas` through `lut` (one LUT, or [cameraLut, globalLut]) until the canvas leaves the page or stop() is called.
 // options.split: 0…1, show the ungraded image left of this point (for A/B comparison).
 export function attachLut(video, canvas, lut, options = {}) {
   const gl = canvas.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: false });
@@ -72,18 +81,24 @@ export function attachLut(video, canvas, lut, options = {}) {
   gl.bindTexture(gl.TEXTURE_2D, videoTex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
 
-  const lutTex = gl.createTexture();
-  gl.activeTexture(gl.TEXTURE1);
-  gl.bindTexture(gl.TEXTURE_3D, lutTex);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, lut.size, lut.size, lut.size, 0, gl.RGB, gl.FLOAT, lut.data);
-  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v);
-
+  // luts: [cameraLut, globalLut]; either may be null.
+  const list = Array.isArray(lut) ? lut : [lut, null];
+  list.forEach((l, i) => {
+    const suffix = i === 0 ? 'A' : 'B';
+    gl.uniform1i(gl.getUniformLocation(prog, 'use' + suffix), l ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(prog, 'lut' + suffix), i + 1);
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1 + i);
+    gl.bindTexture(gl.TEXTURE_3D, tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    const size = l?.size || 2, data = l?.data || new Float32Array([0,0,0, 1,0,0, 0,1,0, 1,1,0, 0,0,1, 1,0,1, 0,1,1, 1,1,1]);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, size, size, size, 0, gl.RGB, gl.FLOAT, data);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v);
+    gl.uniform1f(gl.getUniformLocation(prog, 'size' + suffix), size);
+    gl.uniform3fv(gl.getUniformLocation(prog, 'min' + suffix), l?.min || [0, 0, 0]);
+    gl.uniform3fv(gl.getUniformLocation(prog, 'max' + suffix), l?.max || [1, 1, 1]);
+  });
   gl.uniform1i(gl.getUniformLocation(prog, 'video'), 0);
-  gl.uniform1i(gl.getUniformLocation(prog, 'lut'), 1);
-  gl.uniform1f(gl.getUniformLocation(prog, 'size'), lut.size);
-  gl.uniform3fv(gl.getUniformLocation(prog, 'dmin'), lut.min);
-  gl.uniform3fv(gl.getUniformLocation(prog, 'dmax'), lut.max);
   const splitLoc = gl.getUniformLocation(prog, 'split');
 
   let stopped = false, frame = 0, seen = false;

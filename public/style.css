@@ -231,3 +231,15 @@ button.pgm.live { background: linear-gradient(#ff6060, #c41c1c); color: #fff; bo
 .stepper.readout { grid-template-columns: 1fr; }
 .stepper.readout .lbl { grid-column: auto; }
 .stepper.readout .lcd { min-width: 0; text-overflow: ellipsis; }
+
+/* ---------- LUT routing panel ---------- */
+.lut-panel { margin: 12px 12px 0; padding: 10px 12px; background: linear-gradient(var(--chassis-2), var(--chassis)); border: 1px solid #000; border-radius: 8px; display: grid; gap: 10px; }
+.lut-section { display: grid; gap: 5px; }
+.lut-section > .lbl { text-align: left; }
+.lut-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lut-row .key { flex: 0 0 52px; min-height: 26px; }
+.lut-row select { min-width: 150px; }
+.lut-row.global { padding: 6px; border-radius: 6px; background: var(--face); box-shadow: 0 0 0 1px #f2a93b33 inset; }
+.lut-cam { min-width: 110px; font-weight: 700; }
+.lut-err { color: var(--red); font-size: 11px; }
+.chk { display: flex; align-items: center; gap: 4px; }

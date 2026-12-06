@@ -8,3 +8,4 @@ docs/api/
 *.log
 looks/
 luts/
+luts.json

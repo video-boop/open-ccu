@@ -206,7 +206,11 @@ Network and Bluetooth drivers, shading panel, ganging, USB preview, ATEM tally a
 
 ---
 
-## 9. LUTs (research notes)
+## 9. LUTs
+
+**Layers:** a **global/master** LUT (one device for the whole show, for example a ColorBox or HyperDeck on the program feed) and a **per-camera** LUT (preview only, or a LUT device in that camera's path). Previews show camera LUT → global LUT. One device serves one layer. Routing is stored in `luts.json`.
+
+### Research notes
 
 | Camera | What's possible | Approach |
 |---|---|---|
@@ -214,4 +218,6 @@ Network and Bluetooth drivers, shading panel, ganging, USB preview, ATEM tally a
 | Blackmagic Pocket (Bluetooth) | The protocol has no LUT commands beyond display settings. | Not feasible over Bluetooth. |
 | PTZOptics / Sony / most VISCA | No user 3D LUTs. Picture profiles, gamma and color matrix exist on some models. | Map them to "looks" where the camera supports them. |
 | Panasonic AW-UE / Canon CR-N700 | Scene files and custom picture settings; some support loading over the network. | Revisit with each driver. |
+| **AJA ColorBox** (LUT device) | REST API (`/v2`, AJA's MIT-published OpenAPI spec): upload a .cube to a 3D LUT slot, point the pipeline's `lut3d_1` stage at it, turn it on/off. | **Built** as a global or per-camera LUT device; tested against a fake ColorBox. Slot numbering (0- or 1-based) unverified. |
+| **HyperDeck** (LUT device) | HyperDeck REST API: display LUT on/off per monitor output. The Ethernet (port 9993) protocol has no LUT commands. Which LUT is loaded can't be chosen remotely. | **Built** as a master LUT on/off; a chosen .cube can be mirrored in previews. |
 | **Any camera: viewing LUT** | Apply a `.cube` LUT to the panel's video preview in the browser (WebGL). It changes only what operators see, not the camera output. | **Built.** A good fit for checking a log signal on a flat-profile camera. |

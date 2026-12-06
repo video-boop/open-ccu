@@ -26,6 +26,7 @@ const caps = {
   '/system/product': { productName: name },
   '/video/supportedISOs': { supportedISOs: [100, 200, 400, 800, 1600, 3200, 6400] },
   '/video/supportedShutters': { shutterAngles: [9000, 17280, 18000, 27000, 36000] },
+  '/monitoring/display': { displays: ['LCD', 'MainSDI', 'FrontUSBC'] },
 };
 const sockets = new Set();
 const frame = (obj) => {

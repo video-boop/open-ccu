@@ -179,27 +179,28 @@ function previewEl(cam) {
   const canvas = $('canvas', { class: 'lut-canvas' });
   const wrap = $('div', { class: 'preview' }, el, canvas, hint, sel);
   let handle = null;
+  // Preview shows: this camera's LUT, then the GLOBAL LUT on top (if "show in previews").
+  const [camLut, globalLut] = previewLuts(cam);
   const applyLut = async () => {
     handle?.stop();
     handle = null;
-    const name = previewLut[cam.id];
-    wrap.classList.toggle('graded', !!name);
-    badge.textContent = name ? `LUT: ${name.replace(/\.cube$/i, '')}` : '';
-    if (!name) return;
+    wrap.classList.toggle('graded', !!(camLut || globalLut));
+    badge.textContent = [camLut && `CAM: ${short(camLut)}`, globalLut && `GLOBAL: ${short(globalLut)}`].filter(Boolean).join(' + ');
+    if (!camLut && !globalLut) return;
     try {
-      handle = attachLut(el, canvas, await loadLut(name));
+      const [a, b] = await Promise.all([camLut && loadLut(camLut), globalLut && loadLut(globalLut)]);
+      handle = attachLut(el, canvas, [a || null, b || null]);
     } catch (e) {
       wrap.classList.remove('graded');
       badge.textContent = `LUT error: ${e.message}`;
     }
   };
   const badge = $('div', { class: 'lut-badge' });
-  const lutSel = $('select', { class: 'lut-sel', title: 'Viewing LUT (changes only this preview, not the camera)', onchange: (e) => {
-    if (e.target.value) previewLut[cam.id] = e.target.value; else delete previewLut[cam.id];
-    localStorage.setItem('previewLut', JSON.stringify(previewLut));
-    applyLut();
+  const current = lutState.cameras[cam.id]?.lut || '';
+  const lutSel = $('select', { class: 'lut-sel', title: 'This camera\'s LUT (where it is applied is set in the LUTs panel)', onchange: (e) => {
+    api('PUT', `/api/lut/camera/${cam.id}`, { lut: e.target.value || null, enabled: true }).catch((err) => alert(err.message));
   } }, $('option', { value: '' }, 'No LUT'),
-  ...library.luts.map((l) => $('option', { value: l.name, selected: l.name === previewLut[cam.id] }, l.name.replace(/\.cube$/i, ''))));
+  ...library.luts.map((l) => $('option', { value: l.name, selected: l.name === current }, short(l.name))));
   wrap.append(badge, lutSel);
   applyLut();
   return wrap;
@@ -207,8 +208,92 @@ function previewEl(cam) {
 
 // ---------- LUT and look library ----------
 const library = { looks: [], luts: [] };
-const previewLut = JSON.parse(localStorage.getItem('previewLut') || '{}'); // camId -> .cube name
 const lutCache = new Map(); // name -> Promise<parsed LUT>
+const short = (name) => name.replace(/\.cube$/i, '');
+
+// LUT routing from the server: global (master) layer + per-camera layer.
+let lutState = { global: {}, cameras: {}, devices: [], status: {}, types: {} };
+function previewLuts(cam) {
+  const c = lutState.cameras[cam.id];
+  const g = lutState.global;
+  return [c?.enabled !== false && c?.lut ? c.lut : null, g.enabled && g.showInPreview && g.lut ? g.lut : null];
+}
+
+function deviceSelect(value, onchange, title) {
+  return $('select', { title, onchange: (e) => onchange(e.target.value || null) },
+    $('option', { value: '' }, 'Preview only'),
+    ...lutState.devices.map((d) => $('option', { value: d.id, selected: d.id === value }, `${d.name} (${lutState.types[d.type] || d.type})`)));
+}
+function lutSelect(value, onchange, disabled) {
+  return $('select', { disabled, onchange: (e) => onchange(e.target.value || null) },
+    $('option', { value: '' }, 'No LUT'),
+    ...library.luts.map((l) => $('option', { value: l.name, selected: l.name === value }, short(l.name))));
+}
+function deviceBadge(id) {
+  if (!id) return null;
+  const s = lutState.status[id];
+  if (!s) return $('span', { class: 'dim' }, '…');
+  if (!s.online) return $('span', { class: 'lut-err', title: s.error }, '⚠ offline');
+  return $('span', { class: 'dim', title: 'What the device reports' }, `${s.enabled ? 'ON' : 'off'}${s.lut ? ` · ${s.lut}` : ''}`);
+}
+const putLut = (url, body) => api('PUT', url, body).catch((e) => alert(`LUT device: ${e.message}`));
+
+function renderLutPanel() {
+  const panel = document.getElementById('lut-panel');
+  if (panel.hidden) return;
+  const g = lutState.global;
+  const gDev = lutState.devices.find((d) => d.id === g.device);
+  const fixed = gDev?.type === 'hyperdeck';
+  panel.replaceChildren(
+    $('div', { class: 'lut-section' },
+      $('div', { class: 'lbl' }, 'GLOBAL / MASTER LUT'),
+      $('div', { class: 'lut-row global' },
+        deviceSelect(g.device, (device) => putLut('/api/lut/global', { device }), 'Where the master LUT is applied'),
+        lutSelect(g.lut, (lut) => putLut('/api/lut/global', { lut })),
+        fixed ? $('span', { class: 'dim' }, 'HyperDeck uses its own loaded LUT; this .cube is only mirrored in previews') : null,
+        key(g.enabled ? 'ON' : 'OFF', { cls: 'link', on: g.enabled, title: 'Master LUT on/off', onclick: () => putLut('/api/lut/global', { enabled: !g.enabled }) }),
+        $('label', { class: 'dim chk' }, $('input', { type: 'checkbox', checked: g.showInPreview, onchange: (e) => putLut('/api/lut/global', { showInPreview: e.target.checked }) }), 'Show in previews'),
+        deviceBadge(g.device))),
+    $('div', { class: 'lut-section' },
+      $('div', { class: 'lbl' }, 'PER CAMERA'),
+      ...[...cams.values()].map((cam) => {
+        const c = lutState.cameras[cam.id] || { target: 'preview', lut: null, enabled: true };
+        const url = `/api/lut/camera/${cam.id}`;
+        const dev = c.target === 'device' ? c.device : null;
+        return $('div', { class: 'lut-row' },
+          $('span', { class: 'lut-cam' }, cam.name),
+          deviceSelect(dev, (device) => putLut(url, device ? { target: 'device', device } : { target: 'preview', device: null }), 'Where this camera\'s LUT is applied'),
+          lutSelect(c.lut, (lut) => putLut(url, { lut })),
+          key(c.enabled !== false ? 'ON' : 'OFF', { cls: 'link', on: c.enabled !== false, onclick: () => putLut(url, { enabled: c.enabled === false }) }),
+          deviceBadge(dev));
+      })),
+    $('div', { class: 'lut-section' },
+      $('div', { class: 'lbl' }, 'LUT DEVICES'),
+      ...lutState.devices.map((d) => $('div', { class: 'lut-row' },
+        $('span', { class: 'lut-cam' }, d.name), $('span', { class: 'dim' }, `${lutState.types[d.type] || d.type} · ${d.host}`), deviceBadge(d.id),
+        $('button', { class: 'x', title: 'Remove device', onclick: () => confirm(`Remove ${d.name}?`) && api('DELETE', `/api/lut/devices/${d.id}`) }, '×'))),
+      $('form', { class: 'lut-row', onsubmit: (e) => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.target));
+        api('POST', '/api/lut/devices', f).then(() => e.target.reset()).catch((err) => alert(err.message));
+      } },
+        $('input', { name: 'name', placeholder: 'Name (Master ColorBox)', size: 16 }),
+        $('select', { name: 'type' }, ...Object.entries(lutState.types).map(([k, v]) => $('option', { value: k }, v))),
+        $('input', { name: 'host', placeholder: 'IP address', required: true, size: 12 }),
+        $('button', {}, 'Add LUT device'))));
+}
+
+async function refreshLuts(state) {
+  lutState = state || await api('GET', '/api/lut');
+  renderLutPanel();
+  renderAll(); // previews pick up the new layers
+}
+document.getElementById('lut-btn').addEventListener('click', () => {
+  const panel = document.getElementById('lut-panel');
+  panel.hidden = !panel.hidden;
+  document.getElementById('lut-btn').classList.toggle('on', !panel.hidden);
+  renderLutPanel();
+});
 
 function loadLut(name) {
   if (!lutCache.has(name)) {
@@ -862,8 +947,9 @@ function ptzStripEl(cam) {
       } })));
 }
 
-events.addEventListener('library', (e) => refreshLibrary(JSON.parse(e.data).kind));
-refreshLibrary();
+events.addEventListener('library', (e) => refreshLibrary(JSON.parse(e.data).kind).then(renderLutPanel));
+events.addEventListener('lut', (e) => refreshLuts(JSON.parse(e.data)));
+refreshLibrary().then(() => refreshLuts());
 
 // ---------- RED strip (KOMODO, KOMODO-X, V-RAPTOR over RCP2) ----------
 function redStripEl(cam) {

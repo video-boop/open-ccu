@@ -9,6 +9,7 @@ import { Registry } from './src/registry.js';
 import { AtemLink } from './src/atem.js';
 import { createLibrary } from './src/library.js';
 import { createActions } from './src/actions.js';
+import { createLutRouting } from './src/lutrouting.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -71,6 +72,7 @@ if (settings.atem?.host) atem.connect(settings.atem.host);
 const library = createLibrary(ROOT, registry, (kind) => broadcast('library', { kind }));
 const serverTally = (cam) => (cam.atemInput && atem.connected ? atem.tallyFor(cam.atemInput) : cam.state['/camera/tallyStatus']?.status) || 'None';
 const actions = createActions(registry, atem, serverTally);
+const lutRouting = createLutRouting(ROOT, registry, (state) => broadcast('lut', state));
 
 // Only this page (or tools like Companion, which send no Origin) may change things.
 // Blocks other websites open in the same browser from driving the cameras.
@@ -104,6 +106,7 @@ const server = createServer(async (req, res) => {
     }
     if (p.startsWith('/api/') && crossSite(req)) return send(res, 403, { error: 'Cross-site request blocked' });
     if (await actions(req, res, url)) return;
+    if (await lutRouting(req, res, p)) return;
     if (await library(req, res, p)) return;
     if (p === '/api/cameras' && req.method === 'GET') return send(res, 200, registry.list());
     if (p === '/api/cameras' && req.method === 'POST') return send(res, 201, registry.describe(registry.add(await readBody(req))));
