@@ -51,7 +51,7 @@ function syncTally() {
     const managed = cam.atemInput || lastTally.has(id); // leave cameras we never mapped alone
     if (!managed || lastTally.get(id) === status) continue;
     lastTally.set(id, status);
-    if (cam.type === 'rest' && cam.connected) {
+    if (cam.type !== 'ble' && cam.connected) { // Bluetooth has no tally
       cam.request('PUT', '/camera/tallyStatus', { status }).catch(() => lastTally.delete(id));
     }
     if (!cam.atemInput && status === 'None') lastTally.delete(id);

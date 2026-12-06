@@ -98,7 +98,7 @@ Status: ✅ built · 🧪 built, not yet tested on hardware · 🔜 next · 📋
 | Tally pushed to cameras (red/green on the camera) and shown on each strip | ✅ |
 | Preview, program, CUT and AUTO from the panel | ✅ |
 | vMix and OBS tally and switching | 📋 |
-| Tally to PTZ cameras with a tally light (VISCA tally command) | 📋 |
+| Tally to PTZ cameras with a tally light (VISCA tally command) | 🧪 (command from BirdDog's list; check on PTZOptics) |
 
 ### 4.3 Video
 | Feature | Status |
@@ -135,7 +135,7 @@ These are the camera families churches use most, in build order. Each becomes a 
 
 | # | Family | Typical models | Protocol | Video | Notes |
 |---|---|---|---|---|---|
-| 1 | **PTZOptics** | Move SE/4K, Studio Pro, Link 4K, 20X/30X G2/G3 | VISCA over IP (UDP 1259 / TCP 5678), HTTP-CGI `/cgi-bin/ptzctrl.cgi`, `/cgi-bin/param.cgi` | NDI\|HX, RTSP, SRT, HDMI/SDI | Most common in churches. VISCA covers PTZ, presets, focus, exposure, white balance and the tally light. HTTP is a fallback. |
+| 1 ✅🧪 | **PTZOptics** | Move SE/4K, Studio Pro, Link 4K, 20X/30X G2/G3 | VISCA over IP (UDP 1259 / TCP 5678), HTTP-CGI `/cgi-bin/ptzctrl.cgi`, `/cgi-bin/param.cgi` | NDI\|HX, RTSP, SRT, HDMI/SDI | Most common in churches. VISCA covers PTZ, presets, focus, exposure, white balance and the tally light. HTTP is a fallback. |
 | 2 | **Blackmagic Studio Camera 4K Plus/Pro (G2), 6K Pro, Micro Studio Camera 4K G2** | | Same REST driver as PYXIS. Over SDI, CCU through the ATEM is also possible | SDI/HDMI, USB webcam | The REST driver should work already. Needs testing per model. "Micro Studio 6K" isn't a current model; check the exact name. |
 | 3 | **Canon PTZ** | CR-N300, CR-N500, CR-N700, CR-X300 | Canon XC protocol over HTTP; some models add VISCA over IP or Canon's RC-IP protocol (check per model) | NDI\|HX, RTSP, SRT, SDI/HDMI | Strong color control (the N700 has full shading). Auto-tracking on some models. |
 | 4 | **Panasonic PTZ** | AW-UE40/50/80/100/150/160 | AW protocol over HTTP (`/cgi-bin/aw_ptz`, `/cgi-bin/aw_cam`) | NDI\|HX, SRT, RTMP, 12G-SDI | Broadcast-grade paint controls. |
@@ -171,7 +171,8 @@ Network and Bluetooth drivers, shading panel, ganging, USB preview, ATEM tally a
 - Settings export and import; run as a background service; desktop app package
 
 ### Phase 3: PTZ
-- VISCA core (PTZOptics first), PTZ strip UI, presets with thumbnails, joystick and gamepad
+- ✅ VISCA core (PTZOptics over TCP, Sony over UDP), PTZ strip with joystick, zoom rocker, focus, 16 presets, home, white balance, tally; fake PTZ camera for testing
+- Preset thumbnails, USB joystick/gamepad, absolute pan/tilt positions
 - Canon XC driver, then Panasonic AW, then Sony VISCA and BirdDog
 - Tally to PTZ tally lights
 - NDI/RTSP preview bridge
@@ -198,3 +199,15 @@ Network and Bluetooth drivers, shading panel, ganging, USB preview, ATEM tally a
 - Which PTZ brands and models do the first users actually have? This sets the Phase 3 order.
 - Is NDI preview worth a native helper, or are USB/SDI capture and RTSP enough?
 - Should simple mode be a separate page (`/simple`) for tablets at the back of the room?
+
+---
+
+## 9. LUTs (research notes)
+
+| Camera | What's possible | Approach |
+|---|---|---|
+| Blackmagic PYXIS / Cinema / URSA / Studio (REST) | The REST API turns the display LUT **on or off** per output (`/monitoring/{LCD,MainSDI,FrontUSBC,Stream}/displayLUT`). It doesn't list, choose or upload LUT files. **Camera presets (.cset) can be uploaded and recalled** (`POST /presets`, `PUT /presets/active`). | Per-output LUT on/off keys on the strip. A "look library": save a preset on a camera with the LUT chosen, store the .cset in Open CCU, then push and recall it on any camera. Whether a .cset carries the LUT file itself, or only which LUT is selected, still needs testing on hardware. |
+| Blackmagic Pocket (Bluetooth) | The protocol has no LUT commands beyond display settings. | Not feasible over Bluetooth. |
+| PTZOptics / Sony / most VISCA | No user 3D LUTs. Picture profiles, gamma and color matrix exist on some models. | Map them to "looks" where the camera supports them. |
+| Panasonic AW-UE / Canon CR-N700 | Scene files and custom picture settings; some support loading over the network. | Revisit with each driver. |
+| **Any camera: viewing LUT** | Apply a `.cube` LUT to the panel's video preview in the browser (WebGL). It changes only what operators see, not the camera output. | Fully feasible. A good fit for checking a log signal on a flat-profile camera. |

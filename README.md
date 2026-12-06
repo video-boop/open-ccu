@@ -1,6 +1,6 @@
 # Open CCU
 
-One control panel for every camera in a live production. Open CCU gives you camera control (CCU), shading, tally, video preview and ATEM switching in a browser. It starts with Blackmagic cameras, and PTZ cameras (PTZOptics, Canon, Panasonic, Sony, BirdDog) are planned next.
+One control panel for every camera in a live production. Open CCU gives you camera control (CCU), shading, PTZ, tally, video preview and ATEM switching in a browser. It supports Blackmagic cameras and VISCA PTZ cameras (PTZOptics, Sony and most others), with Canon, Panasonic and BirdDog planned.
 
 > Independent open-source project. Not affiliated with or endorsed by Blackmagic Design, PTZOptics, Canon, Panasonic, Sony or BirdDog. Product names are trademarks of their owners.
 
@@ -30,6 +30,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 - **Link and match:** press LINK on several cameras to move them together, or copy one camera's shading to the others.
 - **ATEM:** live program and preview including keyers. Tally is sent to the cameras' own tally lights. PVW and PGM per camera, plus CUT and AUTO.
 - **Video:** a preview from each camera's USB webcam output, and a large multiview (for example the ATEM's multiview over USB).
+- **PTZ strip:** joystick (pan/tilt), spring-loaded zoom rocker, speed, focus near/far, autofocus and one-push, 16 presets with STORE mode, HOME, colour temperature and one-push white balance, standby. Recalling a preset on a camera that is live asks first. Presets 90–99 are blocked (PTZOptics uses them for menu functions).
 - **Live sync:** changes made on the camera itself show up in the panel.
 
 ## Supported hardware
@@ -39,7 +40,8 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | Network (REST) | PYXIS 6K/12K, Cinema Camera 6K, URSA Broadcast G2, Studio Camera 4K/6K, Micro Studio Camera 4K G2 | Tested: PYXIS 6K, firmware 10.2 |
 | Bluetooth | Pocket Cinema Camera 4K / 6K / 6K G2 / 6K Pro | Built; protocol unit-tested; needs a hardware test |
 | Switcher | ATEM (any model on the network or USB) | Tested: ATEM SDI Extreme ISO |
-| PTZ | PTZOptics, Canon, Panasonic, Sony, BirdDog, generic VISCA | Planned (see the [spec](docs/SPEC.md)) |
+| PTZ (VISCA over IP) | PTZOptics and most VISCA cameras (TCP 5678); Sony SRG/BRC (UDP 52381) | Built; tested against the included fake camera, needs a hardware test |
+| PTZ (other) | Canon, Panasonic, BirdDog | Planned (see the [spec](docs/SPEC.md)) |
 
 ### Camera setup
 
@@ -56,15 +58,17 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | `src/drivers/rest.js` | Blackmagic network driver (HTTP + websocket) |
 | `src/drivers/ble.js` | Blackmagic Bluetooth driver |
 | `src/protocol/ccu.js` | Blackmagic Camera Control protocol encoder/decoder |
+| `src/drivers/visca.js` | PTZ driver (VISCA over TCP / Sony VISCA over IP) |
+| `src/protocol/visca.js` | VISCA command builder and reply parser |
 | `src/atem.js` | ATEM link: tally and switching |
 | `public/` | The panel (plain HTML/CSS/JS, no build step) |
 | `test/` | Protocol tests (`npm test`) |
-| `tools/mockcam.mjs` | Fake camera for developing without hardware |
+| `tools/mockcam.mjs`, `tools/mockptz.mjs` | Fake Blackmagic and PTZ cameras for developing without hardware |
 | `docs/SPEC.md` | Specification, feature set and roadmap |
 
 ## Roadmap
 
-See [docs/SPEC.md](docs/SPEC.md). In short: simple mode and saved scenes, then Stream Deck/Companion, then PTZ (PTZOptics first), then service rundown cues, vMix/OBS and multi-operator roles.
+See [docs/SPEC.md](docs/SPEC.md). In short: simple mode and saved scenes, then Stream Deck/Companion, then more PTZ brands (Canon, Panasonic, BirdDog) and NDI preview, then service rundown cues, vMix/OBS and multi-operator roles.
 
 ## Contributing
 
@@ -83,3 +87,11 @@ node tools/mockcam.mjs 8421 "Mock Cam A"
 ```
 
 Then add a camera with host `127.0.0.1:8421`. Run several on different ports to try linking, copying shading and tally.
+
+`tools/mockptz.mjs` is a fake PTZOptics-style VISCA camera that prints every command it receives:
+
+```
+node tools/mockptz.mjs 5679
+```
+
+Add it as **PTZ: PTZOptics / VISCA** with host `127.0.0.1:5679`.

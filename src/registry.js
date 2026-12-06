@@ -4,8 +4,14 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { RestCamera } from './drivers/rest.js';
 import { BleCamera } from './drivers/ble.js';
+import { ViscaCamera } from './drivers/visca.js';
 
-const DRIVERS = { rest: RestCamera, ble: BleCamera };
+const DRIVERS = {
+  rest: RestCamera,
+  ble: BleCamera,
+  visca: class extends ViscaCamera { constructor(o) { super(o, 'visca'); } },
+  'visca-sony': class extends ViscaCamera { constructor(o) { super(o, 'visca-sony'); } },
+};
 
 export class Registry extends EventEmitter {
   constructor(file) {

@@ -410,6 +410,7 @@ document.getElementById('atem-auto').addEventListener('click', () => api('POST',
 
 // ---------- the RCP strip ----------
 function stripEl(cam) {
+  if (cam.kind === 'ptz') return ptzStripEl(cam);
   const rec = !!cam.state['/transports/0/record']?.recording;
   const bars = !!cam.state['/camera/colorBars']?.enabled;
   const tally = tallyOf(cam);
@@ -557,3 +558,180 @@ events.addEventListener('change', (e) => {
   if (capabilities) { cam.capabilities = capabilities; rerenderStrip(id); }
   if (state) { Object.assign(cam.state, state); updateValues(id, state); }
 });
+
+// ---------- PTZ strip (PTZOptics, Sony and other VISCA cameras) ----------
+const ptzSpeed = new Map(JSON.parse(localStorage.getItem('ptzSpeed') || '[]')); // camId -> 0.1…1
+const storeMode = new Set();                                                       // camIds in STORE mode
+
+// Movement sender: only the newest move is sent while one is on the wire,
+// and a stop is always delivered.
+const moves = new Map(); // camId -> { busy, next }
+function sendMove(id, body) {
+  let m = moves.get(id);
+  if (!m) moves.set(id, (m = { busy: false, next: null }));
+  m.next = { ...m.next, ...body };
+  if (m.busy) return;
+  const run = () => {
+    const b = m.next; m.next = null;
+    if (!b) { m.busy = false; return; }
+    m.busy = true;
+    api('PUT', `/api/cameras/${id}/control/ptz/move`, b).catch((e) => console.warn('move', e.message)).finally(run);
+  };
+  run();
+}
+const curve = (v) => Math.sign(v) * v * v; // finer control near the centre
+
+function joystick(cam) {
+  const puck = $('div', { class: 'puck' });
+  const pad = $('div', { class: 'joy', title: 'Drag to pan and tilt' }, $('i', { class: 'cross h' }), $('i', { class: 'cross v' }), puck);
+  let active = false;
+  const speed = () => ptzSpeed.get(cam.id) ?? 0.6;
+  const move = (e) => {
+    const r = pad.getBoundingClientRect();
+    const x = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1);
+    const y = clamp(((e.clientY - r.top) / r.height) * 2 - 1, -1, 1);
+    puck.style.left = `${(x + 1) * 50}%`; puck.style.top = `${(y + 1) * 50}%`;
+    sendMove(cam.id, { pan: +(curve(x) * speed()).toFixed(3), tilt: +(-curve(y) * speed()).toFixed(3) });
+  };
+  const stop = () => {
+    if (!active) return;
+    active = false; pad.classList.remove('active');
+    puck.style.left = '50%'; puck.style.top = '50%';
+    sendMove(cam.id, { pan: 0, tilt: 0 });
+  };
+  pad.addEventListener('pointerdown', (e) => { e.preventDefault(); active = true; pad.classList.add('active'); pad.setPointerCapture(e.pointerId); move(e); });
+  pad.addEventListener('pointermove', (e) => active && move(e));
+  pad.addEventListener('pointerup', stop);
+  pad.addEventListener('pointercancel', stop);
+  pad.addEventListener('lostpointercapture', stop);
+  return pad;
+}
+
+// Spring-loaded zoom rocker: push up for tele, down for wide; snaps back to stop.
+function zoomRocker(cam) {
+  const cap = $('div', { class: 'rocker-cap' });
+  const el = $('div', { class: 'rocker', title: 'Zoom: drag up for tele, down for wide' }, $('span', { class: 't' }, 'T'), cap, $('span', { class: 'w' }, 'W'));
+  let active = false;
+  const move = (e) => {
+    const r = el.getBoundingClientRect();
+    const y = clamp(1 - ((e.clientY - r.top) / r.height) * 2, -1, 1);
+    cap.style.top = `${(1 - y) * 50}%`;
+    sendMove(cam.id, { zoom: +curve(y).toFixed(3) });
+  };
+  const stop = () => { if (!active) return; active = false; cap.style.top = '50%'; sendMove(cam.id, { zoom: 0 }); };
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); active = true; el.setPointerCapture(e.pointerId); move(e); });
+  el.addEventListener('pointermove', (e) => active && move(e));
+  el.addEventListener('pointerup', stop);
+  el.addEventListener('pointercancel', stop);
+  el.addEventListener('lostpointercapture', stop);
+  return el;
+}
+
+// Button that runs while held (focus near/far).
+function holdKey(label, onStart, onStop, title) {
+  const b = key(label, { title });
+  let held = false;
+  const stop = () => { if (held) { held = false; b.classList.remove('on'); onStop(); } };
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); held = true; b.classList.add('on'); b.setPointerCapture(e.pointerId); onStart(); });
+  b.addEventListener('pointerup', stop);
+  b.addEventListener('pointercancel', stop);
+  b.addEventListener('lostpointercapture', stop);
+  return b;
+}
+
+function presetGrid(cam) {
+  const count = Math.min(cam.capabilities.ptz?.presets || 12, 16);
+  const last = cam.state['/ptz/presets/last']?.preset;
+  const storing = storeMode.has(cam.id);
+  const press = (n) => {
+    if (storing) {
+      if (!confirm(`Store the current shot as preset ${n} on ${cam.name}?`)) return;
+      storeMode.delete(cam.id);
+      return api('POST', `/api/cameras/${cam.id}/control/ptz/presets/${n}/store`).then(() => rerenderStrip(cam.id)).catch((e) => alert(e.message));
+    }
+    if (tallyOf(cam) === 'Program' && !confirm(`${cam.name} is LIVE on program. Move it anyway?`)) return;
+    api('POST', `/api/cameras/${cam.id}/control/ptz/presets/${n}/recall`).catch((e) => alert(e.message));
+  };
+  return $('div', { class: `presets ${storing ? 'storing' : ''}` },
+    ...Array.from({ length: count }, (_, i) => i + 1).map((n) =>
+      $('button', { class: `key preset ${n === last ? 'last' : ''}`, title: storing ? `Store preset ${n}` : `Recall preset ${n}`, onclick: () => press(n) }, String(n))));
+}
+
+// Read-only LCD that follows live camera state.
+function readout(cam, c) {
+  const lcd = $('div', { class: 'lcd' }, '—');
+  const el = $('div', { class: 'stepper', 'data-path': c.path, 'data-key': c.key }, $('span', { class: 'lbl' }, c.label), lcd);
+  el._ctl = c;
+  el._set = (v) => { el._value = v; lcd.textContent = fmtNum(c, v); };
+  el._set(valueOf(cam, c));
+  return el;
+}
+
+function ptzStripEl(cam) {
+  const tally = tallyOf(cam);
+  const product = cam.capabilities['/system/product']?.productName;
+  const number = [...cams.keys()].indexOf(cam.id) + 1;
+  const af = !!cam.state['/lens/focus/auto']?.enabled;
+  const power = cam.state['/ptz/power']?.on;
+  const storing = storeMode.has(cam.id);
+  const speed = ptzSpeed.get(cam.id) ?? 0.6;
+  const kelvin = { ...C.kelvin, max: cam.capabilities['/video/whiteBalance/description']?.whiteBalance?.max ?? 8000 };
+
+  return $('section', { class: `strip ptz ${tally !== 'None' ? tally : ''}`, 'data-id': cam.id },
+    $('div', { class: 'strip-head' },
+      $('div', { class: `tally ${tally}`, title: `Tally: ${tally}` }, String(number)),
+      $('div', { class: 'ident' },
+        $('div', { class: 'name', title: cam.host }, cam.name),
+        $('div', { class: 'sub' }, [product, cam.note].filter(Boolean).join(' · ') || cam.host)),
+      $('span', { class: `led ${cam.connected ? 'on' : 'off'}`, title: cam.connected ? 'Connected' : 'Not connected' }),
+      $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, '×')),
+
+    previewEl(cam),
+    atemRow(cam),
+
+    // Pan/tilt joystick + zoom rocker
+    $('div', { class: 'panel ptz-drive' },
+      joystick(cam),
+      zoomRocker(cam)),
+    $('div', { class: 'panel ptz-info' },
+      readout(cam, { ...C.zoom, fmt: (v) => `${Math.round(v * 100)}%` }),
+      $('label', { class: 'speed' }, $('span', { class: 'lbl' }, `SPEED ${Math.round(speed * 100)}%`),
+        $('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: speed, oninput: (e) => {
+          ptzSpeed.set(cam.id, +e.target.value);
+          localStorage.setItem('ptzSpeed', JSON.stringify([...ptzSpeed]));
+          e.target.previousSibling.textContent = `SPEED ${Math.round(e.target.value * 100)}%`;
+        } }))),
+
+    // Focus
+    $('div', { class: 'keys' },
+      holdKey('NEAR', () => api('PUT', `/api/cameras/${cam.id}/control/ptz/focus`, { speed: -0.5 }), () => api('PUT', `/api/cameras/${cam.id}/control/ptz/focus`, { speed: 0 }), 'Hold to focus near'),
+      holdKey('FAR', () => api('PUT', `/api/cameras/${cam.id}/control/ptz/focus`, { speed: 0.5 }), () => api('PUT', `/api/cameras/${cam.id}/control/ptz/focus`, { speed: 0 }), 'Hold to focus far'),
+      key('AF', { cls: 'link', on: af, title: 'Continuous autofocus', onclick: () => command(cam.id, 'PUT', '/lens/focus/auto', { enabled: !af }) }),
+      key('1-PUSH', { title: 'One-push autofocus', onclick: () => command(cam.id, 'PUT', '/lens/focus/doAutoFocus') })),
+
+    // Presets
+    $('div', { class: 'panel' },
+      $('div', { class: 'lbl preset-title' }, storing ? 'TAP A PRESET TO STORE' : 'PRESETS'),
+      presetGrid(cam),
+      $('div', { class: 'keys', style: 'margin-top:6px' },
+        key('STORE', { cls: 'rec', on: storing, title: 'Store mode: the next preset you tap saves the current shot', onclick: () => {
+          storing ? storeMode.delete(cam.id) : storeMode.add(cam.id);
+          rerenderStrip(cam.id);
+        } }),
+        key('HOME', { title: 'Go to home position', onclick: () => {
+          if (tallyOf(cam) === 'Program' && !confirm(`${cam.name} is LIVE on program. Move it anyway?`)) return;
+          command(cam.id, 'POST', '/ptz/home');
+        } }))),
+
+    // Colour
+    $('div', { class: 'panel lcd-grid' },
+      stepper(cam, kelvin),
+      $('div', { class: 'stepper' }, $('span', { class: 'lbl' }, 'WHITE BAL'),
+        key('AWB', { title: 'One-push white balance (point at something white first)', onclick: () => command(cam.id, 'PUT', '/video/whiteBalance/doAuto') }))),
+
+    $('div', { class: 'keys' },
+      key(power === false ? 'POWER ON' : 'STANDBY', { cls: 'wide', title: 'Camera power', onclick: () => {
+        if (power !== false && !confirm(`Put ${cam.name} into standby?`)) return;
+        command(cam.id, 'PUT', '/ptz/power', { on: power === false });
+      } })));
+}
