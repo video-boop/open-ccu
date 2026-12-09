@@ -111,7 +111,7 @@ The RED driver follows the RCP2 behaviour (handshake, keep-alive, parameter name
 
 ## License
 
-[MIT](LICENSE). Uses [atem-connection](https://github.com/nrkno/sofie-atem-connection) (MIT) and [@stoprocent/noble](https://github.com/stoprocent/noble) (MIT).
+[Apache-2.0](LICENSE). Uses [atem-connection](https://github.com/nrkno/sofie-atem-connection) (MIT) and [@stoprocent/noble](https://github.com/stoprocent/noble) (MIT).
 
 ## Developing without hardware
 
