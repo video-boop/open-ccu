@@ -10,7 +10,7 @@ Open CCU is one control panel for every camera in a live production. Cinema came
 2. **Works with what you have.** It runs on any Windows, Mac or Linux PC, and the panel opens in any browser. No cloud, and no special hardware.
 3. **Safe for live use.** Nothing changes on air by accident. Every action shows its result. Losing a connection is visible and recovers on its own.
 4. **Two levels.** A simple mode with presets and big buttons for volunteers, and a full mode with shading and every setting for a trained operator or engineer.
-5. **Open.** MIT-licensed, with an easy driver interface so the community can add cameras.
+5. **Open.** Licensed under Apache-2.0, with an easy driver interface so the community can add cameras.
 
 ## 2. Non-goals (for now)
 

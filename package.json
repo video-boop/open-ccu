@@ -12,7 +12,7 @@
     "dev": "node --watch server.js",
     "test": "node --test test/ccu.test.js test/visca.test.js test/lut.test.js test/surfaces.test.js"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "optionalDependencies": {
     "@stoprocent/noble": "^2.8.0"
   },
