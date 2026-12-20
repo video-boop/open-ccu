@@ -22,7 +22,7 @@ const saveSettings = () => writeFileSync(SETTINGS_FILE, JSON.stringify(settings,
 const registry = new Registry(join(ROOT, 'cameras.json'));
 const atem = new AtemLink();
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.txt': 'text/plain' };
 const SAFE_PATH = /^(\/[A-Za-z0-9_]+)+$/;
 const clients = new Set();
 
