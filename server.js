@@ -188,12 +188,12 @@ async function boot() {
     });
     console.log('Virtual demo: six simulated cameras, no hardware required');
   }
-  server.listen(PORT, HOST, () => console.log(`Open CCU running at http://${HOST}:${PORT}${DEMO ? ' (virtual demo)' : ''}`));
+  // Vercel already binds the exported server. Listening again crashes the function.
+  if (!process.env.VERCEL) {
+    server.listen(PORT, HOST, () => console.log(`Open CCU running at http://${HOST}:${PORT}${DEMO ? ' (virtual demo)' : ''}`));
+  }
 }
 
-boot().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+await boot();
 
 export default server;
