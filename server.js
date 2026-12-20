@@ -105,7 +105,15 @@ const server = createServer(async (req, res) => {
   const p = url.pathname;
   try {
     if (p === '/api/events') {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      req.socket.setNoDelay?.(true);
+      res.flushHeaders?.();
+      res.write(`: connected\n\n`);
       res.write(`event: mode\ndata: ${JSON.stringify({ demo: DEMO })}\n\n`);
       res.write(`event: list\ndata: ${JSON.stringify(registry.list())}\n\n`);
       res.write(`event: atem\ndata: ${JSON.stringify({ ...atem.status(), tally: tallies() })}\n\n`);

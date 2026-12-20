@@ -781,30 +781,66 @@ document.getElementById('add').addEventListener('submit', async (e) => {
 });
 
 // ---------- live updates ----------
+let lastLive = 0;
+function applyList(list) {
+  cams.clear();
+  for (const c of list) cams.set(c.id, c);
+  renderAll();
+  if (demoVideoWanted) startDemoVideo();
+}
+function applyAtem(next) {
+  if (!next.tally) {
+    next = { ...next, tally: Object.fromEntries([...cams.values()].map((c) => {
+      if (!c.atemInput || !next.connected) return [c.id, 'None'];
+      if (next.program?.includes(c.atemInput)) return [c.id, 'Program'];
+      if (next.preview?.includes(c.atemInput)) return [c.id, 'Preview'];
+      return [c.id, 'None'];
+    })) };
+  }
+  const redraw = next.host !== atem.host || next.connected !== atem.connected
+    || JSON.stringify(next.inputs) !== JSON.stringify(atem.inputs);
+  atem = next;
+  paintAtemHeader();
+  redraw ? renderAll() : paintTally();
+}
+async function refreshSnapshot() {
+  try {
+    const [list, atemStatus, mode] = await Promise.all([
+      api('GET', '/api/cameras'),
+      api('GET', '/api/atem'),
+      api('GET', '/api/mode'),
+    ]);
+    const pill = document.getElementById('demo-pill');
+    if (pill) pill.hidden = !mode.demo;
+    if (mode.demo) startDemoVideo();
+    applyList(list);
+    applyAtem(atemStatus);
+    paintBridge(true);
+  } catch {
+    paintBridge(false);
+  }
+}
 const events = new EventSource('/api/events');
 events.addEventListener('open', () => paintBridge(true));
 events.addEventListener('error', () => paintBridge(false));
 paintBridge(events.readyState === EventSource.OPEN);
 events.addEventListener('mode', (e) => {
+  lastLive = Date.now();
   const { demo } = JSON.parse(e.data);
   const pill = document.getElementById('demo-pill');
   if (pill) pill.hidden = !demo;
   if (demo) startDemoVideo();
 });
 events.addEventListener('list', (e) => {
-  cams.clear();
-  for (const c of JSON.parse(e.data)) cams.set(c.id, c);
-  renderAll();
-  if (demoVideoWanted) startDemoVideo();
+  lastLive = Date.now();
+  applyList(JSON.parse(e.data));
 });
 events.addEventListener('atem', (e) => {
-  const next = JSON.parse(e.data);
-  const redraw = next.host !== atem.host || next.connected !== atem.connected
-    || JSON.stringify(next.inputs) !== JSON.stringify(atem.inputs);
-  atem = next;
-  paintAtemHeader();
-  redraw ? renderAll() : paintTally();
+  lastLive = Date.now();
+  applyAtem(JSON.parse(e.data));
 });
+refreshSnapshot();
+setInterval(() => { if (Date.now() - lastLive > 1500) refreshSnapshot(); }, 800);
 events.addEventListener('change', (e) => {
   const { id, state, capabilities, connected, error } = JSON.parse(e.data);
   const cam = cams.get(id);
