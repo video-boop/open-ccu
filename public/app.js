@@ -386,6 +386,7 @@ function renderMultiviewPicker() {
   const chosen = video.choice.multiview;
   sel.replaceChildren($('option', { value: '' }, 'Off'),
     ...video.devices.map((d) => $('option', { value: d.deviceId, selected: d.deviceId === chosen }, d.label || 'Camera')));
+  sel.closest('.tool-field')?.classList.toggle('on', !!chosen);
   showMultiview(chosen);
 }
 
@@ -400,6 +401,7 @@ function showMultiview(deviceId) {
 document.getElementById('video-btn').addEventListener('click', enableVideo);
 document.getElementById('mv-src').addEventListener('change', (e) => {
   setChoice('multiview', e.target.value);
+  e.target.closest('.tool-field')?.classList.toggle('on', !!e.target.value);
   showMultiview(e.target.value);
 });
 navigator.mediaDevices?.addEventListener('devicechange', () => video.enabled && refreshDevices());
@@ -583,6 +585,28 @@ function atemRow(cam) {
       title: 'Cut straight to program', onclick: () => api('POST', '/api/atem/program', { input }).catch((e) => alert(e.message)) }, 'PGM'));
 }
 
+function tallyBadge(tally) {
+  const label = tally === 'Program' ? 'PGM' : tally === 'Preview' ? 'PVW' : '';
+  return $('span', { class: `tally-badge ${tally !== 'None' ? tally : ''}`, title: `Tally: ${tally}` }, label);
+}
+
+function stripHead(cam, number, tally, product) {
+  return $('div', { class: 'strip-head' },
+    $('div', { class: `tally ${tally}`, title: `Tally: ${tally}` }, String(number)),
+    $('div', { class: 'ident' },
+      $('div', { class: 'name', title: cam.host }, cam.name),
+      $('div', { class: 'sub' }, [product, cam.note].filter(Boolean).join(' · ') || cam.host)),
+    tallyBadge(tally),
+    $('span', { class: `led ${cam.connected ? 'on' : 'off'}`, title: cam.connected ? 'Connected' : 'Not connected' }),
+    $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, '×'));
+}
+
+let selectedCam = null;
+function markSelected(id) {
+  selectedCam = id;
+  for (const strip of document.querySelectorAll('.strip')) strip.classList.toggle('selected', strip.dataset.id === id);
+}
+
 function paintTally() {
   for (const cam of cams.values()) {
     const strip = document.querySelector(`.strip[data-id="${cam.id}"]`);
@@ -591,9 +615,24 @@ function paintTally() {
     strip.classList.remove('Program', 'Preview');
     if (t !== 'None') strip.classList.add(t);
     strip.querySelector('.tally').className = `tally ${t}`;
+    const badge = strip.querySelector('.tally-badge');
+    if (badge) {
+      badge.className = `tally-badge ${t !== 'None' ? t : ''}`;
+      badge.title = `Tally: ${t}`;
+      badge.textContent = t === 'Program' ? 'PGM' : t === 'Preview' ? 'PVW' : '';
+    }
     strip.querySelector('button.pvw')?.classList.toggle('live', atem.preview.includes(cam.atemInput));
     strip.querySelector('button.pgm')?.classList.toggle('live', atem.program.includes(cam.atemInput));
   }
+}
+
+function paintBridge(connected) {
+  const dot = document.getElementById('bridge-dot');
+  const label = document.getElementById('bridge-label');
+  if (!dot || !label) return;
+  dot.classList.toggle('on', connected);
+  label.textContent = connected ? 'Bridge connected' : 'Bridge offline';
+  document.getElementById('bridge-pill')?.classList.toggle('on', connected);
 }
 
 function paintAtemHeader() {
@@ -601,8 +640,9 @@ function paintAtemHeader() {
   dot.classList.toggle('on', atem.connected);
   dot.title = atem.connected ? 'ATEM connected' : 'ATEM not connected';
   document.getElementById('atem-info').textContent = atem.host
-    ? (atem.connected ? `${atem.model || 'ATEM'} · PGM ${atem.program.join('+') || '–'} · PVW ${atem.preview.join('+') || '–'}` : 'Connecting…')
+    ? (atem.connected ? `${atem.host} · PGM ${atem.program.join('+') || '–'} · PVW ${atem.preview.join('+') || '–'}` : 'Connecting…')
     : '';
+  document.getElementById('atem')?.classList.toggle('on', atem.connected);
   for (const b of ['atem-cut', 'atem-auto']) document.getElementById(b).disabled = !atem.connected;
   const form = document.getElementById('atem');
   if (document.activeElement !== form.host) form.host.value = atem.host || '';
@@ -630,15 +670,8 @@ function stripEl(cam) {
   const tab = PAINT.find((p) => p.id === (paintTab.get(cam.id) || 'black'));
   const linked = ganged.has(cam.id);
 
-  return $('section', { class: `strip ${tally !== 'None' ? tally : ''}`, 'data-id': cam.id },
-    // Header: camera number (lights with tally), name, status LED
-    $('div', { class: 'strip-head' },
-      $('div', { class: `tally ${tally}`, title: `Tally: ${tally}` }, String(number)),
-      $('div', { class: 'ident' },
-        $('div', { class: 'name', title: cam.host }, cam.name),
-        $('div', { class: 'sub' }, [product, cam.note].filter(Boolean).join(' · ') || cam.host)),
-      $('span', { class: `led ${cam.connected ? 'on' : 'off'}`, title: cam.connected ? 'Connected' : 'Not connected' }),
-      $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, '×')),
+  return $('section', { class: `strip ${tally !== 'None' ? tally : ''}${selectedCam === cam.id ? ' selected' : ''}`, 'data-id': cam.id },
+    stripHead(cam, number, tally, product),
 
     previewEl(cam),
     atemRow(cam),
@@ -690,7 +723,13 @@ function renderAll() {
   main.replaceChildren(...(cams.size ? [...cams.values()].map(stripEl) : [$('p', { class: 'empty' }, 'No cameras yet. Add one above.')]));
   const src = document.getElementById('copy-src');
   src.replaceChildren(...[...cams.values()].map((c) => $('option', { value: c.id }, c.name)));
+  if (selectedCam && cams.has(selectedCam)) markSelected(selectedCam);
 }
+
+document.getElementById('strips').addEventListener('pointerdown', (e) => {
+  const strip = e.target.closest('.strip');
+  if (strip) markSelected(strip.dataset.id);
+});
 
 function rerenderStrip(id) {
   const old = document.querySelector(`.strip[data-id="${id}"]`);
@@ -743,6 +782,9 @@ document.getElementById('add').addEventListener('submit', async (e) => {
 
 // ---------- live updates ----------
 const events = new EventSource('/api/events');
+events.addEventListener('open', () => paintBridge(true));
+events.addEventListener('error', () => paintBridge(false));
+paintBridge(events.readyState === EventSource.OPEN);
 events.addEventListener('list', (e) => {
   cams.clear();
   for (const c of JSON.parse(e.data)) cams.set(c.id, c);
@@ -888,14 +930,8 @@ function ptzStripEl(cam) {
   const speed = ptzSpeed.get(cam.id) ?? 0.6;
   const kelvin = { ...C.kelvin, max: cam.capabilities['/video/whiteBalance/description']?.whiteBalance?.max ?? 8000 };
 
-  return $('section', { class: `strip ptz ${tally !== 'None' ? tally : ''}`, 'data-id': cam.id },
-    $('div', { class: 'strip-head' },
-      $('div', { class: `tally ${tally}`, title: `Tally: ${tally}` }, String(number)),
-      $('div', { class: 'ident' },
-        $('div', { class: 'name', title: cam.host }, cam.name),
-        $('div', { class: 'sub' }, [product, cam.note].filter(Boolean).join(' · ') || cam.host)),
-      $('span', { class: `led ${cam.connected ? 'on' : 'off'}`, title: cam.connected ? 'Connected' : 'Not connected' }),
-      $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, '×')),
+  return $('section', { class: `strip ptz ${tally !== 'None' ? tally : ''}${selectedCam === cam.id ? ' selected' : ''}`, 'data-id': cam.id },
+    stripHead(cam, number, tally, product),
 
     previewEl(cam),
     atemRow(cam),
@@ -968,14 +1004,8 @@ function redStripEl(cam) {
   const kelvin = { ...C.kelvin, min: 1700 };
   const tint = { ...C.tint, min: -100, max: 100 };
 
-  return $('section', { class: `strip red ${tally !== 'None' ? tally : ''}`, 'data-id': cam.id },
-    $('div', { class: 'strip-head' },
-      $('div', { class: `tally ${tally}`, title: `Tally: ${tally}` }, String(number)),
-      $('div', { class: 'ident' },
-        $('div', { class: 'name', title: cam.host }, cam.name),
-        $('div', { class: 'sub' }, [product, cam.note].filter(Boolean).join(' · ') || cam.host)),
-      $('span', { class: `led ${cam.connected ? 'on' : 'off'}`, title: cam.connected ? 'Connected' : 'Not connected' }),
-      $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, '×')),
+  return $('section', { class: `strip red ${tally !== 'None' ? tally : ''}${selectedCam === cam.id ? ' selected' : ''}`, 'data-id': cam.id },
+    stripHead(cam, number, tally, product),
 
     previewEl(cam),
     atemRow(cam),

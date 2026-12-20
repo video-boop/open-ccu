@@ -3,54 +3,72 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Open CCU</title>
+  <meta name="theme-color" content="#191b1d">
+  <title>Open CCU · ProductionSuite</title>
+  <link rel="icon" href="/assets/cc-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header>
-    <h1>Open CCU</h1>
-    <form id="add">
-      <input name="name" placeholder="Name (Cam A)" size="10">
-      <input name="host" placeholder="IP or name.local" required size="16">
-      <select name="type">
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="/assets/cc-mark.svg" alt="" width="28" height="28">
+      <strong>Open CCU</strong>
+      <span class="suite">ProductionSuite</span>
+    </div>
+    <div class="status-pills">
+      <span class="pill" id="bridge-pill" title="Live connection to the Open CCU server">
+        <i class="dot" id="bridge-dot"></i>
+        <span id="bridge-label">Bridge connecting…</span>
+      </span>
+      <form id="atem" class="pill atem-pill">
+        <span class="dot" id="atem-dot" title="ATEM not connected"></span>
+        <input name="host" placeholder="ATEM IP" size="12" aria-label="ATEM IP">
+        <button type="submit">Connect ATEM</button>
+        <span id="atem-info" class="dim"></span>
+      </form>
+    </div>
+    <div class="top-actions">
+      <button id="atem-cut" type="button" class="cut" disabled>CUT</button>
+      <button id="atem-auto" type="button" class="auto" disabled>AUTO</button>
+      <button id="video-btn" type="button">Enable video</button>
+    </div>
+  </header>
+
+  <nav class="toolstrip" aria-label="Panel tools">
+    <form id="add" class="tool-group add-group">
+      <input name="name" placeholder="Name" size="8" aria-label="Camera name">
+      <input name="host" placeholder="IP or name.local" required size="14" aria-label="Camera host">
+      <select name="type" aria-label="Camera type">
         <option value="rest">Network (PYXIS, URSA, Studio)</option>
         <option value="ble">Bluetooth (Pocket 4K/6K/6K Pro)</option>
         <option value="red">RED: KOMODO / KOMODO-X / V-RAPTOR (RCP2)</option>
         <option value="visca">PTZ: PTZOptics / VISCA (TCP 5678)</option>
         <option value="visca-sony">PTZ: Sony VISCA over IP (UDP 52381)</option>
       </select>
-      <button>Add camera</button>
+      <button class="primary" type="submit">Add camera</button>
     </form>
-    <div class="tools">
-      <label>Copy shading from
-        <select id="copy-src"></select>
+    <div class="tool-group">
+      <button id="lut-btn" class="tool" type="button" title="Global and per-camera LUT routing">LUTs</button>
+      <button id="panels-btn" class="tool" type="button" title="Hardware panels: Blackmagic ATEM panels, SKAARHOJ, Cyanview/TSL tally, MIDI, gamepad">Panels</button>
+      <label class="tool-field">Multiview
+        <select id="mv-src"><option value="">Off</option></select>
       </label>
-      <button id="copy-btn" type="button">to linked cameras</button>
     </div>
-    <form id="atem" class="tools">
-      <span class="dot" id="atem-dot" title="ATEM not connected"></span>
-      <input name="host" placeholder="ATEM IP" size="12">
-      <button>Connect ATEM</button>
-      <span id="atem-info" class="dim"></span>
-      <button id="atem-cut" type="button" class="cut" disabled>CUT</button>
-      <button id="atem-auto" type="button" class="auto" disabled>AUTO</button>
-    </form>
-    <div class="tools">
-      <label>Look <select id="look-src"></select></label>
+    <div class="tool-group">
+      <label class="tool-field">Look <select id="look-src"></select></label>
       <button id="look-apply" type="button" title="Load this look on every LINKed Blackmagic network camera">Apply to linked</button>
-      <button id="lut-btn" type="button" title="Global and per-camera LUT routing">LUTs</button>
-      <button id="panels-btn" type="button" title="Hardware panels: Blackmagic ATEM panels, SKAARHOJ, Cyanview/TSL tally, MIDI, gamepad">Panels</button>
       <label class="file-btn" title="Import .cset camera looks or .cube viewing LUTs">Import LUT / look…
         <input type="file" id="lib-import" accept=".cset,.cube" multiple hidden>
       </label>
     </div>
-    <div class="tools">
-      <button id="video-btn" type="button">Enable video</button>
-      <label>Multiview
-        <select id="mv-src"><option value="">Off</option></select>
+    <div class="tool-group copy-group">
+      <label class="tool-field">Copy shading from
+        <select id="copy-src"></select>
       </label>
+      <button id="copy-btn" type="button" title="Copy shading to linked cameras">to linked</button>
     </div>
-  </header>
+  </nav>
+
   <section id="lut-panel" class="lut-panel" hidden></section>
   <section id="panels-panel" class="lut-panel" hidden></section>
   <section id="multiview" hidden><video muted autoplay playsinline></video></section>
