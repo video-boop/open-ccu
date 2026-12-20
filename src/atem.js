@@ -1,7 +1,14 @@
 // Link to an ATEM switcher: reads program/preview (including keyers and DSKs),
 // works out each camera's tally, and lets the panel switch inputs.
 import { EventEmitter } from 'node:events';
-import { Atem, listVisibleInputs } from 'atem-connection';
+
+// Loaded only when a real ATEM is connected. The package pulls in a native
+// font binding that hosted demos do not need and some hosts cannot load.
+let atemLib;
+async function loadAtemLib() {
+  atemLib ??= await import('atem-connection');
+  return atemLib;
+}
 
 export class AtemLink extends EventEmitter {
   constructor() {
@@ -21,29 +28,34 @@ export class AtemLink extends EventEmitter {
     this.virtual = false;
     this.host = host || null;
     if (!this.host) return this.emitStatus();
-    const atem = new Atem({ disableMultithreaded: true });
-    this.atem = atem;
-    atem.on('error', () => {}); // reconnects on its own
-    atem.on('connected', () => { this.connected = true; this.read(); });
-    atem.on('disconnected', () => { this.connected = false; this.program = []; this.preview = []; this.emitStatus(); });
-    // Camera control changes made on the ATEM (Camera Control Panel, Micro Camera
-    // Panel, ATEM Software Control's camera page) arrive as CCdP commands.
-    atem.on('receivedCommands', (cmds) => {
-      for (const c of cmds) {
-        if (c.constructor?.rawName !== 'CCdP') continue;
-        const p = c.properties || {};
-        this.emit('ccu', {
-          source: c.source, category: c.category, parameter: c.parameter,
-          values: p.type === 0 ? (p.boolData || []).map(Number) : p.type === 5 ? [p.stringData] : (p.numberData || []),
-          type: p.type,
-        });
-      }
-    });
-    atem.on('stateChanged', (_state, paths) => {
-      if (paths.some((p) => p.startsWith('video') || p.startsWith('inputs'))) this.read();
-    });
-    atem.connect(this.host).catch(() => {});
     this.emitStatus();
+    loadAtemLib().then(({ Atem, listVisibleInputs }) => {
+      if (this.host !== host || this.virtual) return;
+      this._listVisibleInputs = listVisibleInputs;
+      const atem = new Atem({ disableMultithreaded: true });
+      this.atem = atem;
+      atem.on('error', () => {}); // reconnects on its own
+      atem.on('connected', () => { this.connected = true; this.read(); });
+      atem.on('disconnected', () => { this.connected = false; this.program = []; this.preview = []; this.emitStatus(); });
+      // Camera control changes made on the ATEM (Camera Control Panel, Micro Camera
+      // Panel, ATEM Software Control's camera page) arrive as CCdP commands.
+      atem.on('receivedCommands', (cmds) => {
+        for (const c of cmds) {
+          if (c.constructor?.rawName !== 'CCdP') continue;
+          const p = c.properties || {};
+          this.emit('ccu', {
+            source: c.source, category: c.category, parameter: c.parameter,
+            values: p.type === 0 ? (p.boolData || []).map(Number) : p.type === 5 ? [p.stringData] : (p.numberData || []),
+            type: p.type,
+          });
+        }
+      });
+      atem.on('stateChanged', (_state, paths) => {
+        if (paths.some((p) => p.startsWith('video') || p.startsWith('inputs'))) this.read();
+      });
+      atem.connect(this.host).catch(() => {});
+      this.emitStatus();
+    }).catch(() => {});
   }
 
   disconnect() {
@@ -87,8 +99,8 @@ export class AtemLink extends EventEmitter {
     const meCount = s.video?.mixEffects?.length || 0;
     const pgm = [], pvw = [];
     for (let me = 0; me < meCount; me++) {
-      pgm.push(...listVisibleInputs('program', s, me));
-      pvw.push(...listVisibleInputs('preview', s, me));
+      pgm.push(...this._listVisibleInputs('program', s, me));
+      pvw.push(...this._listVisibleInputs('preview', s, me));
       // The preview bus counts as preview even when the next transition only
       // moves a keyer (operators expect that camera's tally to be green).
       const bus = s.video.mixEffects[me]?.previewInput;

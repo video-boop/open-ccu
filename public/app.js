@@ -783,9 +783,31 @@ document.getElementById('add').addEventListener('submit', async (e) => {
 // ---------- live updates ----------
 let lastLive = 0;
 function applyList(list) {
-  cams.clear();
-  for (const c of list) cams.set(c.id, c);
-  renderAll();
+  const same = list.length === cams.size && list.every((c) => cams.has(c.id));
+  if (!same) {
+    cams.clear();
+    for (const c of list) cams.set(c.id, c);
+    renderAll();
+  } else {
+    for (const c of list) {
+      const prev = cams.get(c.id);
+      cams.set(c.id, c);
+      if (c.connected !== prev.connected) { rerenderStrip(c.id); continue; }
+      // A poll snapshot is the whole camera state. Updating in place keeps the
+      // preview <video> alive; treating it like a status delta would rebuild the strip.
+      const strip = document.querySelector(`.strip[data-id="${c.id}"]`);
+      if (!strip) continue;
+      for (const path of Object.keys(c.state || {})) {
+        for (const el of strip.querySelectorAll(`[data-path="${path}"]`)) {
+          const ctl = el._ctl;
+          if (!ctl || busy.has(`${c.id}|${path}|${ctl.key}`)) continue;
+          const v = valueOf(c, ctl);
+          if (v != null) el._set(v);
+        }
+      }
+    }
+    paintTally();
+  }
   if (demoVideoWanted) startDemoVideo();
 }
 function applyAtem(next) {
@@ -1080,10 +1102,7 @@ let demoVideoWanted = new URLSearchParams(location.search).has('demo');
 let demoVideoReady = false;
 function startDemoVideo() {
   demoVideoWanted = true;
-  if (demoVideoReady || !navigator.mediaDevices) {
-    if (demoVideoReady) { video.enabled = true; refreshDevices(); }
-    return;
-  }
+  if (demoVideoReady || !navigator.mediaDevices) return;
   demoVideoReady = true;
   const scenes = new Map();
   const palettes = [['#1d3557', '#457b9d', '#f1c27d'], ['#2b2d42', '#8d99ae', '#e0ac69'], ['#3a5a40', '#a3b18a', '#ffcd94'],
