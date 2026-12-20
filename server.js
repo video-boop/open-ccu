@@ -13,16 +13,18 @@ import { createLutRouting } from './src/lutrouting.js';
 import { createSurfaces } from './src/surfaces.js';
 import { demoRequested, savedCameraCount, startDemoDevices } from './src/demo.js';
 
+const hosted = !!(process.env.PORT || process.env.VERCEL || process.env.OPEN_CCU_PUBLIC);
+
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8420);
 // Local default stays on loopback. Hosted apps set PORT and need 0.0.0.0.
-const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
+const HOST = process.env.HOST || (hosted ? '0.0.0.0' : '127.0.0.1');
 const SETTINGS_FILE = join(ROOT, 'settings.json');
 const CAMERAS_FILE = join(ROOT, 'cameras.json');
 const DEMO = demoRequested(process.env, savedCameraCount(CAMERAS_FILE));
 
 const settings = existsSync(SETTINGS_FILE) ? JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) : {};
-const saveSettings = () => writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+const saveSettings = () => { try { writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); } catch { /* hosted filesystem may be read-only */ } };
 const registry = new Registry(CAMERAS_FILE, { load: !DEMO });
 const atem = new AtemLink();
 
@@ -168,7 +170,7 @@ const server = createServer(async (req, res) => {
 
 async function boot() {
   if (DEMO) {
-    const demo = await startDemoDevices(ROOT);
+    const demo = await startDemoDevices();
     for (const cam of demo.cameras) registry.start({ ...cam, virtual: true });
     registry.emit('list');
     atem.connectVirtual({
@@ -185,3 +187,5 @@ boot().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+
+export default server;

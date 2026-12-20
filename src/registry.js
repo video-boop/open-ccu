@@ -71,7 +71,7 @@ export class Registry extends EventEmitter {
     const list = [...this.cameras.values()]
       .filter((c) => !c.virtual)
       .map(({ id, name, host, type, atemInput }) => ({ id, name, host, type, atemInput }));
-    writeFileSync(this.file, JSON.stringify(list, null, 2));
+    try { writeFileSync(this.file, JSON.stringify(list, null, 2)); } catch { /* hosted filesystem may be read-only */ }
   }
 
   describe(cam) { return { ...cam.toJSON(), name: cam.name, atemInput: cam.atemInput ?? null, virtual: !!cam.virtual }; }
