@@ -16,19 +16,21 @@ const DRIVERS = {
 };
 
 export class Registry extends EventEmitter {
-  constructor(file) {
+  constructor(file, { load = true } = {}) {
     super();
     this.file = file;
     this.cameras = new Map();
+    if (!load) return;
     const saved = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
     for (const c of saved) this.start(c);
   }
 
-  start({ id, name, host, type = 'rest', atemInput = null }) {
+  start({ id, name, host, type = 'rest', atemInput = null, virtual = false }) {
     const Driver = DRIVERS[type];
     if (!Driver) throw new Error(`Unknown camera type: ${type}`);
     const cam = new Driver({ id, name, host });
     cam.atemInput = atemInput;
+    cam.virtual = virtual;
     cam.on('change', (delta) => this.emit('change', { id, ...delta }));
     this.cameras.set(id, cam);
     cam.connect();
@@ -64,11 +66,15 @@ export class Registry extends EventEmitter {
   }
 
   save() {
-    const list = [...this.cameras.values()].map(({ id, name, host, type, atemInput }) => ({ id, name, host, type, atemInput }));
-    writeFileSync(this.file, JSON.stringify(list, null, 2));
+    // Virtual demo cameras stay in memory so a later start with real hardware
+    // is not stuck talking to the simulator ports.
+    const list = [...this.cameras.values()]
+      .filter((c) => !c.virtual)
+      .map(({ id, name, host, type, atemInput }) => ({ id, name, host, type, atemInput }));
+    try { writeFileSync(this.file, JSON.stringify(list, null, 2)); } catch { /* hosted filesystem may be read-only */ }
   }
 
-  describe(cam) { return { ...cam.toJSON(), name: cam.name, atemInput: cam.atemInput ?? null }; }
+  describe(cam) { return { ...cam.toJSON(), name: cam.name, atemInput: cam.atemInput ?? null, virtual: !!cam.virtual }; }
 
   list() { return [...this.cameras.values()].map((c) => this.describe(c)); }
 }
