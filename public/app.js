@@ -785,10 +785,17 @@ const events = new EventSource('/api/events');
 events.addEventListener('open', () => paintBridge(true));
 events.addEventListener('error', () => paintBridge(false));
 paintBridge(events.readyState === EventSource.OPEN);
+events.addEventListener('mode', (e) => {
+  const { demo } = JSON.parse(e.data);
+  const pill = document.getElementById('demo-pill');
+  if (pill) pill.hidden = !demo;
+  if (demo) startDemoVideo();
+});
 events.addEventListener('list', (e) => {
   cams.clear();
   for (const c of JSON.parse(e.data)) cams.set(c.id, c);
   renderAll();
+  if (demoVideoWanted) startDemoVideo();
 });
 events.addEventListener('atem', (e) => {
   const next = JSON.parse(e.data);
@@ -1030,13 +1037,22 @@ function redStripEl(cam) {
       lut('LUT SDI2', 'SDI2')));
 }
 
-// ---------- Demo mode (?demo) ----------
-// Simulated video for docs, trade shows and trying the panel with fake cameras.
-// Each camera gets a moving test scene; nothing is sent to real devices by this code.
-if (new URLSearchParams(location.search).has('demo')) {
+// ---------- Demo mode ----------
+// Simulated video for the virtual demo, docs and trying the panel with fake cameras.
+// Each camera gets a moving test scene that follows iris, gain, white balance and tally.
+let demoVideoWanted = new URLSearchParams(location.search).has('demo');
+let demoVideoReady = false;
+function startDemoVideo() {
+  demoVideoWanted = true;
+  if (demoVideoReady || !navigator.mediaDevices) {
+    if (demoVideoReady) { video.enabled = true; refreshDevices(); }
+    return;
+  }
+  demoVideoReady = true;
   const scenes = new Map();
   const palettes = [['#1d3557', '#457b9d', '#f1c27d'], ['#2b2d42', '#8d99ae', '#e0ac69'], ['#3a5a40', '#a3b18a', '#ffcd94'],
     ['#4a1942', '#c05299', '#f3d2b3'], ['#1b263b', '#778da9', '#d4a373'], ['#3d405b', '#81b29a', '#f2cc8f']];
+  const camByLabel = (label) => [...cams.values()].find((c) => c.name === label);
   const scene = (label, i) => {
     if (scenes.has(label)) return scenes.get(label);
     const c = document.createElement('canvas'); c.width = 640; c.height = 360;
@@ -1048,15 +1064,40 @@ if (new URLSearchParams(location.search).has('demo')) {
     let t = i * 40;
     const draw = () => {
       t++;
-      const sky = g.createLinearGradient(0, 0, 0, 360); sky.addColorStop(0, bg); sky.addColorStop(1, '#0b0b0f');
-      g.fillStyle = sky; g.fillRect(0, 0, 640, 360);
-      g.fillStyle = mid; g.globalAlpha = 0.35;
-      for (let k = 0; k < 5; k++) g.fillRect(60 + k * 120 + Math.sin((t + k * 30) / 60) * 6, 40, 40, 220); // stage lights
-      g.globalAlpha = 1;
-      g.fillStyle = '#2a2a30'; g.fillRect(0, 280, 640, 80); // stage
-      const x = 320 + Math.sin(t / 90) * (i % 2 ? 30 : 80);
-      g.fillStyle = '#20232a'; g.beginPath(); g.ellipse(x, 300, 70, 110, 0, Math.PI, 0); g.fill(); // shoulders
-      g.fillStyle = skin; g.beginPath(); g.arc(x, 165, 38, 0, Math.PI * 2); g.fill(); // head
+      const cam = camByLabel(label);
+      const iris = cam?.state['/lens/iris']?.normalised ?? 0.55;
+      const gain = cam?.state['/colorCorrection/gain']?.luma ?? 1;
+      const kelvin = cam?.state['/video/whiteBalance']?.whiteBalance ?? 5600;
+      const sat = cam?.state['/colorCorrection/color']?.saturation ?? 1;
+      const hue = cam?.state['/colorCorrection/color']?.hue ?? 0;
+      const bars = !!cam?.state['/camera/colorBars']?.enabled;
+      const tally = cam ? tallyOf(cam) : 'None';
+      g.filter = 'none';
+      if (bars) {
+        const cols = ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'];
+        cols.forEach((col, k) => { g.fillStyle = col; g.fillRect(k * (640 / 7), 0, 640 / 7 + 1, 360); });
+      } else {
+        const warm = Math.max(0, Math.min(1, (5600 - kelvin) / 3100));
+        const cool = Math.max(0, Math.min(1, (kelvin - 5600) / 4400));
+        g.filter = `brightness(${0.35 + iris * 0.9 + (gain - 1) * 0.35}) saturate(${sat}) hue-rotate(${hue * 40}deg)`;
+        const sky = g.createLinearGradient(0, 0, 0, 360); sky.addColorStop(0, bg); sky.addColorStop(1, '#0b0b0f');
+        g.fillStyle = sky; g.fillRect(0, 0, 640, 360);
+        g.fillStyle = mid; g.globalAlpha = 0.35;
+        for (let k = 0; k < 5; k++) g.fillRect(60 + k * 120 + Math.sin((t + k * 30) / 60) * 6, 40, 40, 220); // stage lights
+        g.globalAlpha = 1;
+        g.fillStyle = '#2a2a30'; g.fillRect(0, 280, 640, 80); // stage
+        const x = 320 + Math.sin(t / 90) * (i % 2 ? 30 : 80);
+        g.fillStyle = '#20232a'; g.beginPath(); g.ellipse(x, 300, 70, 110, 0, Math.PI, 0); g.fill(); // shoulders
+        g.fillStyle = skin; g.beginPath(); g.arc(x, 165, 38, 0, Math.PI * 2); g.fill(); // head
+        g.filter = 'none';
+        if (warm || cool) {
+          g.fillStyle = warm ? `rgba(255,140,60,${0.18 * warm})` : `rgba(80,140,255,${0.18 * cool})`;
+          g.fillRect(0, 0, 640, 360);
+        }
+      }
+      g.filter = 'none';
+      if (tally === 'Program') { g.fillStyle = '#ff5a5a'; g.fillRect(0, 0, 640, 10); }
+      if (tally === 'Preview') { g.fillStyle = '#3dce78'; g.fillRect(0, 0, 640, 10); }
       g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(12, 12, 200, 30);
       g.fillStyle = '#fff'; g.font = '600 18px system-ui'; g.fillText(label, 22, 33);
     };
@@ -1073,9 +1114,15 @@ if (new URLSearchParams(location.search).has('demo')) {
     return scene(d?.label || 'Camera', d?._i || 0);
   };
   const start = () => { video.enabled = true; refreshDevices(); };
-  setTimeout(start, 800);
-  if (new URLSearchParams(location.search).get('panel') === 'luts') setTimeout(() => document.getElementById('lut-btn').click(), 1200);
+  setTimeout(start, 200);
+  if (new URLSearchParams(location.search).get('panel') === 'luts') setTimeout(() => document.getElementById('lut-btn').click(), 800);
 }
+if (demoVideoWanted) startDemoVideo();
+fetch('/api/mode').then((r) => r.json()).then((m) => {
+  const pill = document.getElementById('demo-pill');
+  if (pill) pill.hidden = !m.demo;
+  if (m.demo) startDemoVideo();
+}).catch(() => {});
 
 // ---------- Hardware panels (Panels button) ----------
 let surf = { atemFollow: {}, tsl: [], skaarhoj: [], panels: [], lastCcu: [], profiles: [] };

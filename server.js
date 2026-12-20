@@ -11,15 +11,19 @@ import { createLibrary } from './src/library.js';
 import { createActions } from './src/actions.js';
 import { createLutRouting } from './src/lutrouting.js';
 import { createSurfaces } from './src/surfaces.js';
+import { demoRequested, savedCameraCount, startDemoDevices } from './src/demo.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8420);
+// Local default stays on loopback. Hosted apps set PORT and need 0.0.0.0.
+const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const SETTINGS_FILE = join(ROOT, 'settings.json');
+const CAMERAS_FILE = join(ROOT, 'cameras.json');
+const DEMO = demoRequested(process.env, savedCameraCount(CAMERAS_FILE));
 
 const settings = existsSync(SETTINGS_FILE) ? JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) : {};
 const saveSettings = () => writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
-const registry = new Registry(join(ROOT, 'cameras.json'));
+const registry = new Registry(CAMERAS_FILE, { load: !DEMO });
 const atem = new AtemLink();
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.txt': 'text/plain' };
@@ -69,7 +73,7 @@ registry.on('change', ({ id, connected }) => { if (connected) { lastTally.delete
 
 registry.on('change', (delta) => broadcast('change', delta));
 registry.on('list', () => broadcast('list', registry.list()));
-if (settings.atem?.host) atem.connect(settings.atem.host);
+if (!DEMO && settings.atem?.host) atem.connect(settings.atem.host);
 const library = createLibrary(ROOT, registry, (kind) => broadcast('library', { kind }));
 const serverTally = (cam) => (cam.atemInput && atem.connected ? atem.tallyFor(cam.atemInput) : cam.state['/camera/tallyStatus']?.status) || 'None';
 const actions = createActions(registry, atem, serverTally);
@@ -99,7 +103,8 @@ const server = createServer(async (req, res) => {
   const p = url.pathname;
   try {
     if (p === '/api/events') {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.write(`event: mode\ndata: ${JSON.stringify({ demo: DEMO })}\n\n`);
       res.write(`event: list\ndata: ${JSON.stringify(registry.list())}\n\n`);
       res.write(`event: atem\ndata: ${JSON.stringify({ ...atem.status(), tally: tallies() })}\n\n`);
       clients.add(res);
@@ -111,6 +116,7 @@ const server = createServer(async (req, res) => {
     if (await lutRouting(req, res, p)) return;
     if (await surfaces(req, res, p)) return;
     if (await library(req, res, p)) return;
+    if (p === '/api/mode' && req.method === 'GET') return send(res, 200, { demo: DEMO });
     if (p === '/api/cameras' && req.method === 'GET') return send(res, 200, registry.list());
     if (p === '/api/cameras' && req.method === 'POST') return send(res, 201, registry.describe(registry.add(await readBody(req))));
 
@@ -160,4 +166,22 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => console.log(`Open CCU running at http://${HOST}:${PORT}`));
+async function boot() {
+  if (DEMO) {
+    const demo = await startDemoDevices(ROOT);
+    for (const cam of demo.cameras) registry.start({ ...cam, virtual: true });
+    registry.emit('list');
+    atem.connectVirtual({
+      inputs: demo.cameras.map((c) => ({ id: c.atemInput, name: c.name })),
+      program: [1],
+      preview: [3],
+    });
+    console.log('Virtual demo: six simulated cameras, no hardware required');
+  }
+  server.listen(PORT, HOST, () => console.log(`Open CCU running at http://${HOST}:${PORT}${DEMO ? ' (virtual demo)' : ''}`));
+}
+
+boot().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

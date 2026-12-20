@@ -8,6 +8,7 @@ export class AtemLink extends EventEmitter {
     super();
     this.host = null;
     this.atem = null;
+    this.virtual = false;
     this.connected = false;
     this.model = null;
     this.inputs = [];
@@ -17,6 +18,7 @@ export class AtemLink extends EventEmitter {
 
   connect(host) {
     this.disconnect();
+    this.virtual = false;
     this.host = host || null;
     if (!this.host) return this.emitStatus();
     const atem = new Atem({ disableMultithreaded: true });
@@ -45,13 +47,32 @@ export class AtemLink extends EventEmitter {
   }
 
   disconnect() {
-    if (!this.atem) return;
+    this.virtual = false;
+    if (!this.atem) {
+      this.connected = false;
+      this.program = [];
+      this.preview = [];
+      return;
+    }
     this.atem.removeAllListeners();
     this.atem.disconnect().catch(() => {});
     this.atem = null;
     this.connected = false;
     this.program = [];
     this.preview = [];
+  }
+
+  // Software switcher for the virtual demo: same tally and CUT/AUTO API, no hardware.
+  connectVirtual({ inputs = [], program = [1], preview = [3] } = {}) {
+    this.disconnect();
+    this.virtual = true;
+    this.host = 'virtual';
+    this.connected = true;
+    this.model = 'Virtual ATEM';
+    this.inputs = inputs;
+    this.program = [...program];
+    this.preview = [...preview].filter((i) => !this.program.includes(i));
+    this.emitStatus();
   }
 
   read() {
@@ -86,13 +107,40 @@ export class AtemLink extends EventEmitter {
   }
 
   requireAtem() {
+    if (this.virtual && this.connected) return this;
     if (!this.atem || !this.connected) throw Object.assign(new Error('ATEM not connected'), { status: 503 });
     return this.atem;
   }
-  setPreview(input) { return this.requireAtem().changePreviewInput(Number(input)); }
-  setProgram(input) { return this.requireAtem().changeProgramInput(Number(input)); }
-  cut() { return this.requireAtem().cut(); }
-  auto() { return this.requireAtem().autoTransition(); }
+  setPreview(input) {
+    if (this.virtual) {
+      const n = Number(input);
+      this.preview = [n].filter((i) => !this.program.includes(i));
+      this.emitStatus();
+      return Promise.resolve();
+    }
+    return this.requireAtem().changePreviewInput(Number(input));
+  }
+  setProgram(input) {
+    if (this.virtual) {
+      const n = Number(input);
+      this.program = [n];
+      this.preview = this.preview.filter((i) => i !== n);
+      this.emitStatus();
+      return Promise.resolve();
+    }
+    return this.requireAtem().changeProgramInput(Number(input));
+  }
+  cut() {
+    if (this.virtual) {
+      const nextProgram = this.preview.length ? [...this.preview] : [...this.program];
+      this.preview = [...this.program];
+      this.program = nextProgram;
+      this.emitStatus();
+      return Promise.resolve();
+    }
+    return this.requireAtem().cut();
+  }
+  auto() { return this.virtual ? this.cut() : this.requireAtem().autoTransition(); }
 
   status() {
     const { host, connected, model, inputs, program, preview } = this;

@@ -19,6 +19,8 @@ npm start
 
 Open http://127.0.0.1:8420 in Chrome or Edge. You need Node.js 22 or later.
 
+If no cameras are saved yet, Open CCU starts in **virtual demo** mode: six simulated cameras, a virtual ATEM, live iris/gain/colour/tally controls and moving previews. No hardware is required. Add a real camera (or start with `OPEN_CCU_DEMO=0`) to use hardware mode.
+
 1. **Add a camera:** enter its IP (network cameras) or its Bluetooth name (Pocket cameras).
 2. **Connect the ATEM** (optional): enter the switcher's IP, then pick each camera's ATEM input on its strip.
 3. **Enable video** (optional): allow camera access to see USB-connected cameras and the ATEM webcam output.
@@ -115,7 +117,7 @@ The RED driver follows the RCP2 behaviour (handshake, keep-alive, parameter name
 
 ## Developing without hardware
 
-The quickest way to see everything is the six-camera demo in [docs/DEMO.md](docs/DEMO.md): open the panel with `?demo` for simulated video.
+The quickest way to see everything is virtual demo mode: `npm start` with no saved cameras opens six simulated cameras, a virtual ATEM and live previews. See [docs/DEMO.md](docs/DEMO.md). `?demo` still forces simulated video when you already have hardware cameras.
 
 
 `tools/mockcam.mjs` is a fake Blackmagic network camera (REST and websocket):
