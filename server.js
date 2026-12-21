@@ -31,7 +31,7 @@ const saveSettings = () => { try { writeFileSync(SETTINGS_FILE, JSON.stringify(s
 const registry = new Registry(CAMERAS_FILE, { load: !DEMO });
 const atem = new AtemLink();
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.txt': 'text/plain' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.txt': 'text/plain', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
 const SAFE_PATH = /^(\/[A-Za-z0-9_]+)+$/;
 const clients = new Set();
 let demoServers = [];

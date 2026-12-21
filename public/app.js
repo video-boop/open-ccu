@@ -1096,8 +1096,132 @@ function redStripEl(cam) {
 }
 
 // ---------- Demo mode ----------
-// Simulated video for the virtual demo, docs and trying the panel with fake cameras.
-// Each camera gets a moving test scene that follows iris, gain, white balance and tally.
+// Virtual demo previews: real Bethel Church production stills, graded live by CCU paint.
+const BETHEL_STILLS = [
+  '/assets/bethel/cam1-wide.jpg',
+  '/assets/bethel/cam2-lead.jpg',
+  '/assets/bethel/cam3-band.jpg',
+  '/assets/bethel/cam4-vocals.jpg',
+  '/assets/bethel/cam5-crowd.jpg',
+  '/assets/bethel/cam6-stage.jpg',
+];
+const DEMO_IRIS_REF = 0.42;
+const DEMO_ISO_REF = 800;
+const DEMO_KELVIN_REF = 5600;
+
+function loadStill(src) {
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = src;
+  return img;
+}
+
+function channelValues(state, path, fallback) {
+  const v = state?.[path] || {};
+  return {
+    r: v.red ?? fallback, g: v.green ?? fallback, b: v.blue ?? fallback, m: v.luma ?? fallback,
+  };
+}
+
+function kelvinRgb(kelvin) {
+  const t = Math.max(1000, Math.min(40000, kelvin)) / 100;
+  let r, g, b;
+  if (t <= 66) {
+    r = 255;
+    g = 99.4708025861 * Math.log(t) - 161.1195681661;
+    b = t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  } else {
+    r = 329.698727446 * ((t - 60) ** -0.1332047592);
+    g = 288.1221695283 * ((t - 60) ** -0.0755148492);
+    b = 255;
+  }
+  return [clamp(r, 0, 255) / 255, clamp(g, 0, 255) / 255, clamp(b, 0, 255) / 255];
+}
+
+function demoGradeParams(cam) {
+  const state = cam?.state || {};
+  const iris = state['/lens/iris']?.normalised;
+  const iso = state['/video/iso']?.iso;
+  const kelvin = state['/video/whiteBalance']?.whiteBalance ?? DEMO_KELVIN_REF;
+  const tint = state['/video/whiteBalanceTint']?.whiteBalanceTint ?? 0;
+  const lift = channelValues(state, '/colorCorrection/lift', 0);
+  const gamma = channelValues(state, '/colorCorrection/gamma', 0);
+  const gain = channelValues(state, '/colorCorrection/gain', 1);
+  const offset = channelValues(state, '/colorCorrection/offset', 0);
+  const contrast = state['/colorCorrection/contrast']?.adjust ?? 1;
+  const pivot = state['/colorCorrection/contrast']?.pivot ?? 0.5;
+  const sat = state['/colorCorrection/color']?.saturation ?? 1;
+  const hue = state['/colorCorrection/color']?.hue ?? 0;
+  const exposure = (iris == null ? 1 : Math.max(0.02, iris / DEMO_IRIS_REF))
+    * (iso == null ? 1 : Math.max(0.05, iso / DEMO_ISO_REF));
+  // Camera white balance: lower Kelvin assumes tungsten and cools the preview.
+  const src = kelvinRgb(kelvin);
+  const ref = kelvinRgb(DEMO_KELVIN_REF);
+  return {
+    exposure,
+    wbR: (ref[0] / Math.max(0.05, src[0])),
+    wbG: (ref[1] / Math.max(0.05, src[1])),
+    wbB: (ref[2] / Math.max(0.05, src[2])),
+    tint,
+    liftR: lift.r + lift.m, liftG: lift.g + lift.m, liftB: lift.b + lift.m,
+    gammaR: gamma.r + gamma.m, gammaG: gamma.g + gamma.m, gammaB: gamma.b + gamma.m,
+    gainR: gain.r * gain.m, gainG: gain.g * gain.m, gainB: gain.b * gain.m,
+    offR: offset.r + offset.m, offG: offset.g + offset.m, offB: offset.b + offset.m,
+    contrast, pivot, sat, hue,
+  };
+}
+
+function gradeIsIdentity(p) {
+  return Math.abs(p.exposure - 1) < 0.001
+    && Math.abs(p.wbR - 1) < 0.01 && Math.abs(p.wbG - 1) < 0.01 && Math.abs(p.wbB - 1) < 0.01
+    && p.tint === 0
+    && p.liftR === 0 && p.liftG === 0 && p.liftB === 0
+    && p.gammaR === 0 && p.gammaG === 0 && p.gammaB === 0
+    && p.gainR === 1 && p.gainG === 1 && p.gainB === 1
+    && p.offR === 0 && p.offG === 0 && p.offB === 0
+    && p.contrast === 1 && p.sat === 1 && p.hue === 0;
+}
+
+function applyDemoGrade(imageData, p) {
+  const d = imageData.data;
+  const gR = 1 / Math.max(0.05, 1 + p.gammaR);
+  const gG = 1 / Math.max(0.05, 1 + p.gammaG);
+  const gB = 1 / Math.max(0.05, 1 + p.gammaB);
+  const tintR = 1 + p.tint * 0.006;
+  const tintG = 1 - p.tint * 0.008;
+  const tintB = 1 + p.tint * 0.006;
+  const hue = p.hue * Math.PI;
+  const cosH = Math.cos(hue), sinH = Math.sin(hue);
+  for (let i = 0; i < d.length; i += 4) {
+    let r = (d[i] / 255) * p.exposure * p.wbR * tintR;
+    let g = (d[i + 1] / 255) * p.exposure * p.wbG * tintG;
+    let b = (d[i + 2] / 255) * p.exposure * p.wbB * tintB;
+    r = (r + p.offR + p.liftR * (1 - r)) * p.gainR;
+    g = (g + p.offG + p.liftG * (1 - g)) * p.gainG;
+    b = (b + p.offB + p.liftB * (1 - b)) * p.gainB;
+    r = r > 0 ? r ** gR : 0;
+    g = g > 0 ? g ** gG : 0;
+    b = b > 0 ? b ** gB : 0;
+    r = (r - p.pivot) * p.contrast + p.pivot;
+    g = (g - p.pivot) * p.contrast + p.pivot;
+    b = (b - p.pivot) * p.contrast + p.pivot;
+    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    r = y + (r - y) * p.sat;
+    g = y + (g - y) * p.sat;
+    b = y + (b - y) * p.sat;
+    if (p.hue) {
+      const nr = r * (0.213 + cosH * 0.787 - sinH * 0.213) + g * (0.715 - cosH * 0.715 - sinH * 0.715) + b * (0.072 - cosH * 0.072 + sinH * 0.928);
+      const ng = r * (0.213 - cosH * 0.213 + sinH * 0.143) + g * (0.715 + cosH * 0.285 + sinH * 0.140) + b * (0.072 - cosH * 0.072 - sinH * 0.283);
+      const nb = r * (0.213 - cosH * 0.213 - sinH * 0.787) + g * (0.715 - cosH * 0.715 + sinH * 0.715) + b * (0.072 + cosH * 0.928 + sinH * 0.072);
+      r = nr; g = ng; b = nb;
+    }
+    d[i] = clamp(r, 0, 1) * 255;
+    d[i + 1] = clamp(g, 0, 1) * 255;
+    d[i + 2] = clamp(b, 0, 1) * 255;
+  }
+  return imageData;
+}
+
 let demoVideoWanted = new URLSearchParams(location.search).has('demo');
 let demoVideoReady = false;
 function startDemoVideo() {
@@ -1105,58 +1229,55 @@ function startDemoVideo() {
   if (demoVideoReady || !navigator.mediaDevices) return;
   demoVideoReady = true;
   const scenes = new Map();
-  const palettes = [['#1d3557', '#457b9d', '#f1c27d'], ['#2b2d42', '#8d99ae', '#e0ac69'], ['#3a5a40', '#a3b18a', '#ffcd94'],
-    ['#4a1942', '#c05299', '#f3d2b3'], ['#1b263b', '#778da9', '#d4a373'], ['#3d405b', '#81b29a', '#f2cc8f']];
+  const stills = BETHEL_STILLS.map(loadStill);
   const camByLabel = (label) => [...cams.values()].find((c) => c.name === label);
   const scene = (label, i) => {
     if (scenes.has(label)) return scenes.get(label);
-    const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+    const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
     // Browsers only produce stream frames from a canvas that is on the page; keep it tiny and invisible.
     c.style.cssText = 'position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none';
     document.body.append(c);
-    const g = c.getContext('2d');
-    const [bg, mid, skin] = palettes[i % palettes.length];
-    let t = i * 40;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    const still = stills[i % stills.length];
+    let cacheKey = '';
+    let graded = null;
     const draw = () => {
-      t++;
       const cam = camByLabel(label);
-      const iris = cam?.state['/lens/iris']?.normalised ?? 0.55;
-      const gain = cam?.state['/colorCorrection/gain']?.luma ?? 1;
-      const kelvin = cam?.state['/video/whiteBalance']?.whiteBalance ?? 5600;
-      const sat = cam?.state['/colorCorrection/color']?.saturation ?? 1;
-      const hue = cam?.state['/colorCorrection/color']?.hue ?? 0;
       const bars = !!cam?.state['/camera/colorBars']?.enabled;
       const tally = cam ? tallyOf(cam) : 'None';
       g.filter = 'none';
       if (bars) {
         const cols = ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'];
-        cols.forEach((col, k) => { g.fillStyle = col; g.fillRect(k * (640 / 7), 0, 640 / 7 + 1, 360); });
-      } else {
-        const warm = Math.max(0, Math.min(1, (5600 - kelvin) / 3100));
-        const cool = Math.max(0, Math.min(1, (kelvin - 5600) / 4400));
-        g.filter = `brightness(${0.35 + iris * 0.9 + (gain - 1) * 0.35}) saturate(${sat}) hue-rotate(${hue * 40}deg)`;
-        const sky = g.createLinearGradient(0, 0, 0, 360); sky.addColorStop(0, bg); sky.addColorStop(1, '#0b0b0f');
-        g.fillStyle = sky; g.fillRect(0, 0, 640, 360);
-        g.fillStyle = mid; g.globalAlpha = 0.35;
-        for (let k = 0; k < 5; k++) g.fillRect(60 + k * 120 + Math.sin((t + k * 30) / 60) * 6, 40, 40, 220); // stage lights
-        g.globalAlpha = 1;
-        g.fillStyle = '#2a2a30'; g.fillRect(0, 280, 640, 80); // stage
-        const x = 320 + Math.sin(t / 90) * (i % 2 ? 30 : 80);
-        g.fillStyle = '#20232a'; g.beginPath(); g.ellipse(x, 300, 70, 110, 0, Math.PI, 0); g.fill(); // shoulders
-        g.fillStyle = skin; g.beginPath(); g.arc(x, 165, 38, 0, Math.PI * 2); g.fill(); // head
-        g.filter = 'none';
-        if (warm || cool) {
-          g.fillStyle = warm ? `rgba(255,140,60,${0.18 * warm})` : `rgba(80,140,255,${0.18 * cool})`;
-          g.fillRect(0, 0, 640, 360);
+        cols.forEach((col, k) => { g.fillStyle = col; g.fillRect(k * (1280 / 7), 0, 1280 / 7 + 1, 720); });
+        cacheKey = '';
+      } else if (still.complete && still.naturalWidth) {
+        const params = demoGradeParams(cam);
+        const key = JSON.stringify(params);
+        if (key !== cacheKey || !graded) {
+          g.drawImage(still, 0, 0, 1280, 720);
+          if (!gradeIsIdentity(params)) {
+            graded = applyDemoGrade(g.getImageData(0, 0, 1280, 720), params);
+            g.putImageData(graded, 0, 0);
+          } else {
+            graded = true;
+          }
+          cacheKey = key;
+        } else if (graded !== true) {
+          g.putImageData(graded, 0, 0);
+        } else {
+          g.drawImage(still, 0, 0, 1280, 720);
         }
+      } else {
+        g.fillStyle = '#0b0b0f';
+        g.fillRect(0, 0, 1280, 720);
       }
-      g.filter = 'none';
-      if (tally === 'Program') { g.fillStyle = '#ff5a5a'; g.fillRect(0, 0, 640, 10); }
-      if (tally === 'Preview') { g.fillStyle = '#3dce78'; g.fillRect(0, 0, 640, 10); }
-      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(12, 12, 200, 30);
-      g.fillStyle = '#fff'; g.font = '600 18px system-ui'; g.fillText(label, 22, 33);
+      if (tally === 'Program') { g.fillStyle = '#ff5a5a'; g.fillRect(0, 0, 1280, 14); }
+      if (tally === 'Preview') { g.fillStyle = '#3dce78'; g.fillRect(0, 0, 1280, 14); }
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(16, 18, 280, 40);
+      g.fillStyle = '#fff'; g.font = '600 26px Geist, system-ui'; g.fillText(label, 28, 46);
     };
     setInterval(draw, 1000 / 25); draw();
+    still.addEventListener('load', draw);
     const s = c.captureStream(25);
     scenes.set(label, s);
     return s;

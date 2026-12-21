@@ -10,12 +10,12 @@ import { startMockColorBox } from '../tools/mockcolorbox.mjs';
 
 
 export const DEMO_CAMERAS = [
-  { id: 'cam1', name: 'Center', host: '127.0.0.1:8451', type: 'rest', atemInput: 1 },
-  { id: 'cam2', name: 'Wide', host: '127.0.0.1:8452', type: 'rest', atemInput: 2 },
-  { id: 'cam3', name: 'Pulpit PTZ', host: '127.0.0.1:5691', type: 'visca', atemInput: 3 },
-  { id: 'cam4', name: 'Choir PTZ', host: '127.0.0.1:5692', type: 'visca', atemInput: 4 },
-  { id: 'cam5', name: 'A-Cam', host: '127.0.0.1:9991', type: 'red', atemInput: 5 },
-  { id: 'cam6', name: 'Handheld', host: '127.0.0.1:8456', type: 'rest', atemInput: 6 },
+  { id: 'cam1', name: 'Cam 1 Wide', host: '127.0.0.1:8451', type: 'rest', atemInput: 1 },
+  { id: 'cam2', name: 'Cam 2 Lead', host: '127.0.0.1:8452', type: 'rest', atemInput: 2 },
+  { id: 'cam3', name: 'Cam 3 Band/Keys', host: '127.0.0.1:5691', type: 'visca', atemInput: 3 },
+  { id: 'cam4', name: 'Cam 4 Vocals', host: '127.0.0.1:5692', type: 'visca', atemInput: 4 },
+  { id: 'cam5', name: 'Cam 5 Crowd', host: '127.0.0.1:9991', type: 'red', atemInput: 5 },
+  { id: 'cam6', name: 'Cam 6 Stage', host: '127.0.0.1:8456', type: 'rest', atemInput: 6 },
 ];
 
 const MOCKS = [

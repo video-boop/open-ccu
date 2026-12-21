@@ -6,7 +6,7 @@ One control panel for every camera in a live production. Open CCU gives you came
 
 ![Open CCU controlling six cameras: two Blackmagic, two PTZ, a RED KOMODO-X and an URSA, with tally, live previews and LUTs](docs/images/overview.png)
 
-<sub>Demo mode with six simulated cameras: camera 1 is live (red), PTZ 3 is on preview (green), the RED is recording. See [docs/DEMO.md](docs/DEMO.md).</sub>
+<sub>Demo mode with six simulated cameras and Bethel Church stills: Cam 1 Wide is live (red), Cam 3 Band/Keys is on preview (green), the RED is recording. See [docs/DEMO.md](docs/DEMO.md).</sub>
 
 ## Quick start
 
@@ -19,7 +19,7 @@ npm start
 
 Open http://127.0.0.1:8420 in Chrome or Edge. You need Node.js 22 or later.
 
-If no cameras are saved yet, Open CCU starts in **virtual demo** mode: six simulated cameras, a virtual ATEM, live iris/gain/colour/tally controls and moving previews. No hardware is required. Add a real camera (or start with `OPEN_CCU_DEMO=0`) to use hardware mode.
+If no cameras are saved yet, Open CCU starts in **virtual demo** mode: six simulated cameras, a virtual ATEM, live iris/gain/colour/tally controls and Bethel Church camera stills as previews. No hardware is required. Add a real camera (or start with `OPEN_CCU_DEMO=0`) to use hardware mode.
 
 1. **Add a camera:** enter its IP (network cameras) or its Bluetooth name (Pocket cameras).
 2. **Connect the ATEM** (optional): enter the switcher's IP, then pick each camera's ATEM input on its strip.
