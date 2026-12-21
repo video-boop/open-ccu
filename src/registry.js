@@ -77,4 +77,9 @@ export class Registry extends EventEmitter {
   describe(cam) { return { ...cam.toJSON(), name: cam.name, atemInput: cam.atemInput ?? null, virtual: !!cam.virtual }; }
 
   list() { return [...this.cameras.values()].map((c) => this.describe(c)); }
+
+  closeAll() {
+    for (const cam of this.cameras.values()) cam.close();
+    this.cameras.clear();
+  }
 }

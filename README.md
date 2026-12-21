@@ -27,6 +27,27 @@ If no cameras are saved yet, Open CCU starts in **virtual demo** mode: six simul
 
 To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0`. There's no login yet, so only do this on a network you trust. Requests from other websites open in your browser are always blocked.
 
+## Desktop App (macOS & Windows)
+
+Shaders can run Open CCU as a local desktop app. No terminal window and no cloud deploy: the app starts the same Node server on the show laptop and opens a native window.
+
+```
+npm install
+npm run desktop
+```
+
+The window is 1440×900 by default and resizable. The Control menu has Reload, Copy LAN URL, Open in Browser, Toggle Simulator Mode and Quit. Copy LAN URL puts the laptop's show-network address on the clipboard so an iPad or second operator can open the same panel. If port 8420 is busy, the app picks the next free port.
+
+Build installers (run each command on that OS, or use CI with the matching runner):
+
+```
+npm run desktop:mac    # macOS .dmg for Apple Silicon and Intel
+npm run desktop:win    # Windows NSIS installer
+npm run desktop:dist   # both, when the build machine can produce them
+```
+
+`npm start` and `npm run dev` stay the browser/CLI workflow. Desktop camera lists, looks and LUTs are stored in the app's user data folder so a packaged install can save them.
+
 ## Features
 
 - **Broadcast-style RCP strip per camera:** tally-lit camera number, LCD readouts with step keys (ISO, shutter, white balance, tint), lit function keys (REC, BARS, AWB, AF), paint knobs by page (black, gamma, white, offset, tone) and an iris lever with master black and master gain. Knobs: drag, scroll, double-click to reset, Shift for fine.
@@ -95,6 +116,7 @@ To open the panel from a tablet on the same network, start it with `HOST=0.0.0.0
 | `src/library.js` | Look library (.cset) and viewing LUTs (.cube), stored in `looks/` and `luts/` |
 | `public/lut.js` | .cube parser and WebGL2 LUT renderer for previews |
 | `public/` | The panel (plain HTML/CSS/JS, no build step) |
+| `desktop/` | Electron shell for the local macOS and Windows app |
 | `test/` | Protocol tests (`npm test`) |
 | `tools/mockcam.mjs`, `tools/mockptz.mjs`, `tools/mockred.mjs`, `tools/mockcolorbox.mjs` | Fake Blackmagic, PTZ and RED cameras and a fake AJA ColorBox for developing without hardware (also `tools/mockskaarhoj.mjs`, `tools/tsllisten.mjs`) |
 | `docs/SPEC.md` | Specification, feature set and roadmap |
@@ -113,7 +135,7 @@ The RED driver follows the RCP2 behaviour (handshake, keep-alive, parameter name
 
 ## License
 
-[GNU AGPL-3.0](LICENSE). Uses [atem-connection](https://github.com/nrkno/sofie-atem-connection) (MIT) and [@stoprocent/noble](https://github.com/stoprocent/noble) (MIT).
+[GNU AGPL-3.0](LICENSE). Uses [atem-connection](https://github.com/nrkno/sofie-atem-connection) (MIT) and [@stoprocent/noble](https://github.com/stoprocent/noble) (MIT). The desktop app is the same AGPL-3.0-only program, packaged with Electron.
 
 ## Developing without hardware
 

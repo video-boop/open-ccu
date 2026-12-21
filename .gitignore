@@ -9,3 +9,5 @@ docs/api/
 looks/
 luts/
 luts.json
+dist/
+desktop/icon-512.png
