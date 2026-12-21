@@ -1,12 +1,12 @@
 # Demo: six cameras without any hardware
 
-Open CCU starts in virtual demo mode when `cameras.json` is missing or empty. `npm start` is enough: the server launches the fake cameras, connects a virtual ATEM, and the panel draws moving previews that follow iris, gain, white balance and tally.
+Open CCU starts in virtual demo mode when `cameras.json` is missing or empty. `npm start` is enough: the server launches the fake cameras, connects a virtual ATEM, and the panel draws Bethel Church production stills that follow iris, gain, white balance, tint, lift/gamma/gain, saturation and tally.
 
 ```
 npm start
 ```
 
-Open http://127.0.0.1:8420. You should see Center (live), Pulpit PTZ (preview), and the other simulated cameras. Drag iris, master gain and paint knobs; use PVW / PGM / CUT / AUTO for tally.
+Open http://127.0.0.1:8420. You should see Cam 1 Wide (live), Cam 3 Band/Keys (preview), and the other simulated cameras with their matching Bethel stills. Drag iris, master gain and paint knobs; use PVW / PGM / CUT / AUTO for tally.
 
 | Variable | Effect |
 |---|---|
