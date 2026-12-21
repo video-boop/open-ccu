@@ -223,7 +223,7 @@ export function createSurfaces({ settings, saveSettings, registry, atem, actions
   const json = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
   const HOST = /^[A-Za-z0-9.\-]+(:\d{1,5})?$/;
 
-  return async function handle(req, res, p) {
+  async function handle(req, res, p) {
     if (p === '/api/surfaces' && req.method === 'GET') return json(res, 200, snapshot()), true;
     if (p === '/api/surfaces' && req.method === 'PUT') {
       const b = await readJson(req);
@@ -248,5 +248,13 @@ export function createSurfaces({ settings, saveSettings, registry, atem, actions
       return json(res, 200, snapshot()), true;
     }
     return false;
+  }
+
+  handle.close = () => {
+    clearInterval(tslTimer);
+    panels.forEach((p) => p.close());
+    panels = [];
+    try { udp.close(); } catch { /* already closed */ }
   };
+  return handle;
 }

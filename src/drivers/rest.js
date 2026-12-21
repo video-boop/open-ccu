@@ -75,7 +75,7 @@ export class RestCamera extends EventEmitter {
     ws.onclose = () => {
       this.setConnected(false);
       if (this.closed) return;
-      setTimeout(() => this.connect(), this.retryMs);
+      this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
       this.retryMs = Math.min(this.retryMs * 2, 15000);
     };
     ws.onerror = () => {}; // onclose handles retry
@@ -111,6 +111,7 @@ export class RestCamera extends EventEmitter {
 
   close() {
     this.closed = true;
+    clearTimeout(this.retryTimer);
     this.ws?.close();
   }
 

@@ -1,0 +1,62 @@
+appId: org.productionsuite.openccu
+productName: Open CCU
+copyright: Copyright © Open CCU contributors. Licensed under GNU AGPL-3.0-only.
+asar: true
+npmRebuild: true
+electronLanguages:
+  - en
+directories:
+  output: dist
+  buildResources: desktop
+files:
+  - desktop/**/*
+  - server.js
+  - src/**/*
+  - public/**/*
+  - tools/mockcam.mjs
+  - tools/mockptz.mjs
+  - tools/mockred.mjs
+  - tools/mockcolorbox.mjs
+  - package.json
+  - LICENSE
+  - "!**/{test,tests,__tests__}/**"
+  - "!docs/**"
+  - "!dist/**"
+extraMetadata:
+  main: desktop/main.js
+asarUnpack:
+  - "**/*.node"
+  - "**/node_modules/@stoprocent/noble/**"
+  - "**/node_modules/@julusian/**"
+mac:
+  category: public.app-category.video
+  icon: desktop/icon.png
+  darkModeSupport: true
+  identity: null
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  artifactName: "${productName}-${version}-mac-${arch}.${ext}"
+dmg:
+  title: Open CCU
+  icon: desktop/icon.png
+win:
+  icon: desktop/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: "${productName}-${version}-win-${arch}.${ext}"
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Open CCU
+  deleteAppDataOnUninstall: false
+  installerIcon: desktop/icon.png
+  uninstallerIcon: desktop/icon.png
+publish: null
