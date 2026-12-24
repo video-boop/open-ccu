@@ -32,6 +32,8 @@ function getNoble() {
 }
 
 export class BleCamera extends EventEmitter {
+  static MENU = { supported: false, reason: 'The Blackmagic Camera Control protocol (Bluetooth) has no menu commands' };
+
   constructor({ id: camId, name, host }) {
     super();
     Object.assign(this, { id: camId, name, host, type: 'ble', connected: false, error: null });

@@ -3,7 +3,9 @@ import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
-export function startMockCam(port = 8421, name = 'Mock Cam') {
+// opts.power: what /camera/power reports. opts.media: the card in the working set.
+export function startMockCam(port = 8421, name = 'Mock Cam', opts = {}) {
+  const media = opts.media ?? { deviceName: 'SD1', volume: 'A001', remainingRecordTime: 4320, totalSpace: 256e9, remainingSpace: 180e9, clipCount: 12 };
   const state = {
     '/camera/tallyStatus': { status: 'None' }, '/camera/colorBars': { enabled: false },
     '/transports/0/record': { recording: false },
@@ -19,7 +21,10 @@ export function startMockCam(port = 8421, name = 'Mock Cam') {
     '/monitoring/LCD/displayLUT': { enabled: true }, '/monitoring/MainSDI/displayLUT': { enabled: false },
     '/monitoring/FrontUSBC/displayLUT': { enabled: false },
     '/presets': { presets: ['Interview.cset'] }, '/presets/active': { preset: 'default' },
+    '/media/workingset': { size: 1, workingset: [{ index: 0, activeDisk: true, ...media }] },
   };
+  // Not every model reports power; the field names here are a best guess (UNVERIFIED).
+  if (opts.power) state['/camera/power'] = opts.power;
   const presetFiles = { 'Interview.cset': Buffer.from('<preset name="Interview"/>') };
   const emit = (p) => { for (const so of sockets) so.write(frame({ type: 'event', data: { action: 'propertyValueChanged', property: p, value: state[p] } })); };
   const caps = {
@@ -80,6 +85,7 @@ export function startMockCam(port = 8421, name = 'Mock Cam') {
     const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     sockets.add(socket);
+    server.once('close', () => socket.destroy());
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => sockets.delete(socket));
     socket.write(frame({ type: 'event', data: { action: 'websocketOpened' } }));

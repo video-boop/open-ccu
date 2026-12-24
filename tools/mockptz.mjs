@@ -5,12 +5,12 @@ import net from 'node:net';
 import { pathToFileURL } from 'node:url';
 
 export function startMockPtz(port = 5679) {
-  const s = { power: true, zoom: 0, zoomDrive: 0, afAuto: true, wbMode: 0, kelvin: 5600, tally: false, presets: {}, pan: 0, tilt: 0 };
+  const s = { power: true, zoom: 0, zoomDrive: 0, afAuto: true, wbMode: 0, kelvin: 5600, tally: false, presets: {}, pan: 0, tilt: 0, menu: false };
   const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);
   const hex = (b) => Buffer.from(b).toString('hex').match(/../g).join(' ');
   const nib4 = (v) => [(v >> 12) & 15, (v >> 8) & 15, (v >> 4) & 15, v & 15];
 
-  setInterval(() => { if (s.zoomDrive) s.zoom = Math.max(0, Math.min(0x4000, s.zoom + s.zoomDrive * 300)); }, 100);
+  const ticker = setInterval(() => { if (s.zoomDrive) s.zoom = Math.max(0, Math.min(0x4000, s.zoom + s.zoomDrive * 300)); }, 100);
 
   function handle(p, sock) {
     const ack = () => sock.write(Buffer.from([0x90, 0x41, 0xff]));
@@ -28,7 +28,13 @@ export function startMockPtz(port = 5679) {
     }
     const c = hex(b.slice(1, -1));
     let what = 'unknown';
-    if (c.startsWith('01 06 01')) {
+    if (c.startsWith('01 06 01') && s.menu) {
+      // With the menu up, pan/tilt drive is the menu cursor.
+      const [, , h, v] = b.slice(4, 8);
+      what = h === 3 && v === 3 ? 'MENU cursor release' : `MENU ${v === 1 ? 'UP' : v === 2 ? 'DOWN' : h === 1 ? 'LEFT' : 'RIGHT'}`;
+    } else if (c.startsWith('01 06 06')) { s.menu = b[4] === 2 ? true : b[4] === 3 ? false : !s.menu; what = `MENU ${s.menu ? 'open' : 'closed'}`; }
+    else if (c === '01 7e 01 02 00 01') what = 'MENU ENTER';
+    else if (c.startsWith('01 06 01')) {
       const [ps, ts, h, v] = b.slice(4, 8);
       what = h === 3 && v === 3 ? 'PAN/TILT STOP' : `PAN ${h === 1 ? 'L' : h === 2 ? 'R' : '-'}${ps} TILT ${v === 1 ? 'U' : v === 2 ? 'D' : '-'}${ts}`;
       s.pan += h === 1 ? -ps : h === 2 ? ps : 0; s.tilt += v === 1 ? ts : v === 2 ? -ts : 0;
@@ -58,7 +64,9 @@ export function startMockPtz(port = 5679) {
       while ((i = rx.indexOf(0xff)) >= 0) { const p = rx.subarray(0, i + 1); rx = rx.subarray(i + 1); if (p[0] === 0x81) handle(p, sock); }
     });
     sock.on('error', () => {});
+    server.once('close', () => sock.destroy());
   });
+  server.on('close', () => clearInterval(ticker));
   return new Promise((resolve, reject) => {
     server.listen(port, '127.0.0.1', () => {
       log(`mock PTZ camera on ${port}`);

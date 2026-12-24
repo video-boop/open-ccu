@@ -14,6 +14,7 @@ export function startMockRed(port = 9999) {
   const text = {
     EXPOSURE_DISPLAY: '1/48', APERTURE: 'T 2.8', ND: 'Clear', SENSOR_FRAME_RATE: '23.98', RECORD_FORMAT: '6K 17:9',
     RECORD_CODEC: 'R3D HQ', APPLIED_CAMERA_LUT: 'RWG_Log3G10 to REC709_BT1886', CLIP_DURATION: '00:00:00', TIMECODE: '01:00:00:00',
+    MEDIA_REMAINING: '58 min',
   };
   const sockets = new Set();
   let frames = 0;
@@ -28,7 +29,7 @@ export function startMockRed(port = 9999) {
     : { type: 'rcp_cur_str', id, display: { str: text[id] } });
   const broadcast = (id) => { for (const s of sockets) s.write(frame(cur(id))); };
 
-  setInterval(() => {
+  const ticker = setInterval(() => {
     frames++;
     const f = frames % 24, sec = Math.floor(frames / 24);
     text.TIMECODE = `01:${String(Math.floor(sec / 60) % 60).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}:${String(f).padStart(2, '0')}`;
@@ -51,10 +52,12 @@ export function startMockRed(port = 9999) {
   }
 
   const server = createServer();
+  server.on('close', () => clearInterval(ticker));
   server.on('upgrade', (req, socket) => {
     const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     sockets.add(socket);
+    server.once('close', () => socket.destroy());
     let rx = Buffer.alloc(0);
     socket.on('data', (d) => {
       rx = Buffer.concat([rx, d]);

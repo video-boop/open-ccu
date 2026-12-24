@@ -465,3 +465,63 @@ button.pgm.live { background: #c62828; color: #fff; border-color: #c62828; }
 }
 .lut-section > .dim { max-width: 900px; }
 .row { display: flex; gap: 6px; align-items: center; }
+
+/* ---------- Camera RCP: per-setting sync / lock ---------- */
+/* Floats in the control's top corners so the strip layout does not move. */
+.has-sl { position: relative; }
+.sl {
+  position: absolute; top: -3px; width: 14px; height: 14px; padding: 0; display: grid; place-items: center;
+  border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--dim);
+  opacity: .28; z-index: 1; cursor: pointer;
+}
+.sl.sync { left: -3px; }
+.sl.lock { right: -3px; }
+.sl svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.has-sl:hover .sl, .sl:focus-visible { opacity: 1; }
+.sl:hover { color: var(--fg); background: var(--hover); border-color: var(--line); }
+.sl.lock.on { opacity: 1; color: var(--accent); }
+.sl.lock.on.implied { opacity: .6; }
+.sl.sync.done { opacity: 1; color: var(--green); }
+.lever .sl { top: -4px; }
+
+/* ---------- Camera RCP: status readouts + camera menu ---------- */
+.rcp-status { display: grid; grid-template-columns: 1fr 1.25fr 1.15fr auto; gap: 4px; align-items: stretch; }
+.rcp-status .st {
+  min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 2px 4px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
+}
+.rcp-status .st .lbl { text-align: left; font-size: 8px; letter-spacing: .1em; }
+.st-v { font: 600 10px/1.2 var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rcp-status .st.na .st-v { color: var(--dim); font-weight: 500; }
+.rcp-status .st.low .st-v { color: var(--red); }
+.menu-wrap { display: flex; }
+.key.menu-key { min-height: 0; padding: 0 6px; font-size: 9px; }
+.menu-pad .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 6px; }
+.menu-pad .pad .key { min-height: 26px; font-size: 11px; color: var(--sub); }
+.menu-pad > .key { width: 100%; }
+
+/* ---------- Camera RCP: scopes ---------- */
+.preview .scope-btn {
+  position: absolute; top: 4px; right: 4px; padding: 2px 5px; font: 700 9px/1 var(--mono); letter-spacing: .06em;
+  color: var(--sub); background: #191b1dcc; border: 1px solid var(--line); border-radius: 3px;
+}
+.preview .scope-btn:hover { color: var(--fg); }
+.preview .scope-btn.on { color: var(--accent); border-color: var(--accent); }
+.scopes {
+  width: 222px; flex: none; display: flex; flex-direction: column; gap: 5px; padding: 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-left: -4px;
+}
+.scopes-head { display: flex; align-items: center; gap: 6px; }
+.scopes-cam { flex: 1; min-width: 0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scopes canvas { display: block; background: #0e0f10; border: 1px solid var(--line); border-radius: 4px; }
+.scopes .wfm { width: 200px; height: 100px; }
+.scopes .vec { width: 120px; height: 120px; align-self: center; border-radius: 50%; }
+.scope-title { text-align: left; margin-top: 2px; }
+.scope-note { text-align: center; }
+
+/* ---------- Camera RCP: drag to reorder ---------- */
+.strip-head[draggable="true"] { cursor: grab; }
+.strip-head[draggable="true"] button { cursor: pointer; }
+.strip.dragging { opacity: .45; }
+.strip.drop-before { box-shadow: -6px 0 0 -2px var(--accent); }
+.strip.drop-after { box-shadow: 6px 0 0 -2px var(--accent); }

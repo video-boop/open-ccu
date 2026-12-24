@@ -1,10 +1,14 @@
 import { parseCube, attachLut } from './lut.js';
+import { statusReadouts, settingId, syncTargets, commandTargets, orderIds, moveId, waveform, vectorscope, vectorTargets } from './rcp.js';
 // Open CCU panel. Each camera is drawn as a remote control panel (RCP) strip.
 // Every control maps to one camera API path and one field of its JSON body.
 const cams = new Map();        // id -> camera JSON from the server
 const ganged = new Set(JSON.parse(localStorage.getItem('ganged') || '[]'));
 const busy = new Set();        // "id|path|key" being dragged; ignore echoes
 const paintTab = new Map();    // camId -> open paint page
+const locks = new Set(JSON.parse(localStorage.getItem('settingLocks') || '[]')); // "camId|path|key" that follow to linked cameras
+let stripOrder = JSON.parse(localStorage.getItem('stripOrder') || '[]');         // camIds, left to right
+const scopesOn = new Set(JSON.parse(localStorage.getItem('scopes') || '[]'));    // camIds showing scopes
 
 // Paint pages: four knobs each. Ranges are the practical paint range
 // (the camera accepts more; values outside still show in the readout).
@@ -59,8 +63,9 @@ async function api(method, url, body) {
 }
 
 // Send to this camera, or to every ganged camera if this one is ganged.
+// A locked setting on a camera that is not linked also goes to the linked cameras.
 function command(id, method, path, body) {
-  const ids = ganged.has(id) ? [...ganged].filter((g) => cams.has(g)) : [id];
+  const ids = commandTargets(id, path, body, ganged, locks, cams);
   const call = ids.length > 1
     ? api(method, `/api/group/control${path}`, { ids, body })
     : api(method, `/api/cameras/${id}/control${path}`, body);
@@ -177,7 +182,9 @@ function previewEl(cam) {
 
   // Viewing LUT: drawn over the video in the browser only.
   const canvas = $('canvas', { class: 'lut-canvas' });
-  const wrap = $('div', { class: 'preview' }, el, canvas, hint, sel);
+  const scopeBtn = $('button', { type: 'button', class: `scope-btn ${scopesOn.has(cam.id) ? 'on' : ''}`, title: 'Waveform and vectorscope beside this strip',
+    onclick: () => setScope(cam.id, !scopesOn.has(cam.id)) }, 'SCOPE');
+  const wrap = $('div', { class: 'preview' }, el, canvas, hint, sel, scopeBtn);
   let handle = null;
   // Preview shows: this camera's LUT, then the GLOBAL LUT on top (if "show in previews").
   const [camLut, globalLut] = previewLuts(cam);
@@ -469,6 +476,62 @@ function draggable(el, cam, c, { pixels = 220, fromPoint } = {}) {
   if (c.def != null) el.title = `${c.label}: drag, scroll or double-click to reset (Shift = fine)`;
 }
 
+// ---------- per-setting Sync and Lock ----------
+// Two small buttons in the corners of a control. They float over the control, so the
+// strip layout does not move. Sync copies this one value to the other linked cameras;
+// Lock makes later changes to it follow on the linked cameras.
+const settingName = (c) => (c.path.startsWith('/colorCorrection/') && c.label.length === 1
+  ? `${c.path.split('/').pop()} ${c.label}` : c.label);
+const lockKey = (camId, c) => `${camId}|${settingId(c.path, c.key)}`;
+
+function icon(kind) {
+  const s = svg('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
+  if (kind === 'sync') {
+    s.append(svg('path', { d: 'M2 4h7M7 2l2 2-2 2M10 8H3M5 6 3 8l2 2' }));
+  } else {
+    s.append(svg('rect', { x: 2.5, y: 5.5, width: 7, height: 5, rx: 1 }), svg('path', { d: 'M4 5.5V4a2 2 0 0 1 4 0v1.5' }));
+  }
+  return s;
+}
+
+function syncSetting(strip, c, btn) {
+  const cam = cams.get(strip.id) || strip; // the strip may have been drawn from an older snapshot
+  const v = valueOf(cam, c);
+  const targets = syncTargets(cam.id, c.path, ganged, cams);
+  if (v == null) return alert(`${cam.name} has not reported ${settingName(c)} yet.`);
+  if (!targets.length) return alert(`Press LINK on the cameras that should get ${settingName(c)} from ${cam.name}.`);
+  const live = targets.map((id) => cams.get(id)).filter((t) => tallyOf(t) === 'Program').map((t) => t.name);
+  if (live.length && !confirm(`${live.join(', ')} ${live.length > 1 ? 'are' : 'is'} LIVE on program. Copy ${settingName(c)} anyway?`)) return;
+  api('PUT', `/api/group/control${c.path}`, { ids: targets, body: { [c.key]: v } }).then((results) => {
+    const failed = results.filter((r) => !r.ok);
+    if (failed.length) return alert(failed.map((r) => `${cams.get(r.id)?.name}: ${r.error}`).join('\n'));
+    btn.classList.add('done');
+    setTimeout(() => btn.classList.remove('done'), 700);
+  }).catch((e) => alert(e.message));
+}
+
+function syncLock(cam, c, el) {
+  const name = settingName(c);
+  const k = lockKey(cam.id, c);
+  const linked = ganged.has(cam.id);
+  const locked = locks.has(k);
+  const stop = (e) => e.stopPropagation(); // keep knob drags and double-click reset out of it
+  const sync = $('button', { type: 'button', class: 'sl sync', title: `Sync ${name}: copy this value to the other linked cameras`,
+    onpointerdown: stop, ondblclick: stop, onclick: (e) => { e.stopPropagation(); syncSetting(cam, c, sync); } }, icon('sync'));
+  const lock = $('button', { type: 'button', class: `sl lock ${locked ? 'on' : ''} ${linked ? 'implied' : ''}`, 'aria-pressed': String(locked),
+    title: linked ? `${name}: LINK is on, so every change already follows on the linked cameras${locked ? ' (lock kept for when LINK is off)' : ''}`
+      : `Lock ${name}: ${locked ? 'on. Changes here follow on the linked cameras' : 'off. Click so changes here follow on the linked cameras'}`,
+    onpointerdown: stop, ondblclick: stop, onclick: (e) => {
+      e.stopPropagation();
+      locks.has(k) ? locks.delete(k) : locks.add(k);
+      localStorage.setItem('settingLocks', JSON.stringify([...locks]));
+      rerenderStrip(cam.id);
+    } }, icon('lock'));
+  el.classList.add('has-sl');
+  if (locked) el.classList.add('locked');
+  el.append(sync, lock);
+}
+
 // Rotary knob: 270° sweep, coloured arc from the default (or minimum) to the value.
 function knob(cam, c) {
   const R = 19, CX = 24, CY = 24, A0 = 135, SWEEP = 270;
@@ -499,6 +562,7 @@ function knob(cam, c) {
   };
   el._set(valueOf(cam, c));
   draggable(el, cam, c);
+  syncLock(cam, c, el);
   return el;
 }
 
@@ -528,6 +592,7 @@ function lever(cam, c) {
   });
   track._set = el._set; // drags update the readout too
   Object.defineProperty(track, '_value', { get: () => el._value });
+  syncLock(cam, c, el);
   return el;
 }
 
@@ -559,6 +624,7 @@ function stepper(cam, c) {
   el._set = (v) => { el._value = v; lcd.textContent = fmtNum(c, v); };
   el._set(valueOf(cam, c));
   lcd.addEventListener('dblclick', () => { if (c.def != null) { el._set(c.def); throttled(cam.id, c.path, c.key, c.def); } });
+  syncLock(cam, c, el);
   return el;
 }
 
@@ -591,7 +657,7 @@ function tallyBadge(tally) {
 }
 
 function stripHead(cam, number, tally, product) {
-  return $('div', { class: 'strip-head' },
+  return $('div', { class: 'strip-head', draggable: 'true', title: 'Drag to reorder strips (or select the strip and press Alt+←/→)' },
     $('div', { class: `tally ${tally}`, title: `Tally: ${tally}` }, String(number)),
     $('div', { class: 'ident' },
       $('div', { class: 'name', title: cam.host }, cam.name),
@@ -599,6 +665,53 @@ function stripHead(cam, number, tally, product) {
     tallyBadge(tally),
     $('span', { class: `led ${cam.connected ? 'on' : 'off'}`, title: cam.connected ? 'Connected' : 'Not connected' }),
     $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, '×'));
+}
+
+// ---------- status readouts and the camera's own menu ----------
+// Paths whose changes alter the status row.
+const STATUS_PATHS = ['/camera/power', '/media/workingset', '/colorCorrection/color', '/red/media', '/red/lut',
+  '/video/whiteBalance/mode', '/video/whiteBalance', '/transports/0/record'];
+
+function statusRow(cam) {
+  const st = statusReadouts(cam);
+  const cell = (label, r) => $('div', { class: `st ${r.na ? 'na' : ''} ${r.low ? 'low' : ''}`, title: r.title },
+    $('span', { class: 'lbl' }, label), $('span', { class: 'st-v' }, r.text));
+  const menu = cam.menu || { supported: false, reason: 'This camera type has no remote menu' };
+  const open = !!cam.state['/camera/menu']?.open;
+  const btn = key(open ? 'MENU ✕' : 'MENU', {
+    cls: 'menu-key link', on: open, disabled: !menu.supported || !cam.connected,
+    title: menu.supported ? (open ? 'Close the camera\'s on-screen menu' : 'Open the camera\'s on-screen menu (it shows on the camera\'s video output)') : `Camera menu unavailable: ${menu.reason}`,
+    onclick: () => {
+      if (!open && tallyOf(cam) === 'Program' && !confirm(`${cam.name} is LIVE on program. The camera menu will appear on its video output. Open it anyway?`)) return;
+      cameraMenu(cam, open ? 'close' : 'open');
+    },
+  });
+  // Disabled buttons show no tooltip in some browsers, so the reason also sits on the wrapper.
+  return $('div', { class: 'rcp-status' }, cell('BATT', st.battery), cell('MEDIA', st.media), cell('COLOR', st.color),
+    $('span', { class: 'menu-wrap', title: btn.title }, btn));
+}
+
+function cameraMenu(cam, action) {
+  return api('PUT', `/api/cameras/${cam.id}/control/camera/menu`, { action }).catch((e) => alert(`Camera menu: ${e.message}`));
+}
+
+// Arrow pad shown while the camera's menu is open.
+function menuPad(cam) {
+  if (!cam.menu?.supported || !cam.state['/camera/menu']?.open) return null;
+  const k = (label, action, title) => key(label, { cls: 'sm', title, onclick: () => cameraMenu(cam, action) });
+  return $('div', { class: 'panel menu-pad' },
+    $('div', { class: 'lbl preset-title' }, 'CAMERA MENU'),
+    $('div', { class: 'pad' },
+      $('i'), k('▲', 'up', 'Menu up'), $('i'),
+      k('◀', 'left', 'Menu left'), k('OK', 'enter', 'Menu enter'), k('▶', 'right', 'Menu right'),
+      $('i'), k('▼', 'down', 'Menu down'), $('i')),
+    key('CLOSE MENU', { cls: 'wide', title: 'Close the camera\'s on-screen menu', onclick: () => cameraMenu(cam, 'close') }));
+}
+
+function refreshStatus(id) {
+  const cam = cams.get(id);
+  const old = document.querySelector(`.strip[data-id="${id}"] .rcp-status`);
+  if (cam && old) old.replaceWith(statusRow(cam));
 }
 
 let selectedCam = null;
@@ -672,9 +785,11 @@ function stripEl(cam) {
 
   return $('section', { class: `strip ${tally !== 'None' ? tally : ''}${selectedCam === cam.id ? ' selected' : ''}`, 'data-id': cam.id },
     stripHead(cam, number, tally, product),
+    statusRow(cam),
 
     previewEl(cam),
     atemRow(cam),
+    menuPad(cam),
 
     // Camera settings readouts
     $('div', { class: 'panel lcd-grid' },
@@ -718,9 +833,15 @@ function stripEl(cam) {
       } })));
 }
 
+// Strips left to right: the operator's saved order, new cameras at the end.
+// Camera numbers stay with the camera (they match tally and panel addressing).
+const orderedCams = () => orderIds([...cams.keys()], stripOrder).map((id) => cams.get(id));
+
 function renderAll() {
   const main = document.getElementById('strips');
-  main.replaceChildren(...(cams.size ? [...cams.values()].map(stripEl) : [$('p', { class: 'empty' }, 'No cameras yet. Add one above.')]));
+  main.replaceChildren(...(cams.size
+    ? orderedCams().flatMap((cam) => [stripEl(cam), scopePanel(cam)]).filter(Boolean)
+    : [$('p', { class: 'empty' }, 'No cameras yet. Add one above.')]));
   const src = document.getElementById('copy-src');
   src.replaceChildren(...[...cams.values()].map((c) => $('option', { value: c.id }, c.name)));
   if (selectedCam && cams.has(selectedCam)) markSelected(selectedCam);
@@ -730,6 +851,173 @@ document.getElementById('strips').addEventListener('pointerdown', (e) => {
   const strip = e.target.closest('.strip');
   if (strip) markSelected(strip.dataset.id);
 });
+
+// ---------- drag strips to reorder ----------
+function saveOrder(order) {
+  stripOrder = order;
+  localStorage.setItem('stripOrder', JSON.stringify(order));
+  renderAll();
+}
+const stripsEl = document.getElementById('strips');
+let dragId = null;
+const clearDrop = () => stripsEl.querySelectorAll('.drop-before, .drop-after').forEach((el) => el.classList.remove('drop-before', 'drop-after'));
+// The strip the pointer is in front of (by horizontal midpoint), or null for "at the end".
+function dropBefore(x) {
+  return [...stripsEl.querySelectorAll('.strip')].find((el) => {
+    const r = el.getBoundingClientRect();
+    return x < r.left + r.width / 2;
+  }) || null;
+}
+stripsEl.addEventListener('dragstart', (e) => {
+  const head = e.target.closest?.('.strip-head');
+  if (!head) return;
+  const strip = head.closest('.strip');
+  dragId = strip.dataset.id;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', dragId);
+  e.dataTransfer.setDragImage?.(strip, 20, 20);
+  requestAnimationFrame(() => strip.classList.add('dragging'));
+});
+stripsEl.addEventListener('dragover', (e) => {
+  if (!dragId) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  clearDrop();
+  const before = dropBefore(e.clientX);
+  if (before) before.classList.add('drop-before');
+  else [...stripsEl.querySelectorAll('.strip')].pop()?.classList.add('drop-after');
+});
+stripsEl.addEventListener('drop', (e) => {
+  if (!dragId) return;
+  e.preventDefault();
+  const before = dropBefore(e.clientX)?.dataset.id ?? null;
+  const id = dragId;
+  dragId = null;
+  clearDrop();
+  if (before !== id) saveOrder(moveId(orderedCams().map((c) => c.id), id, before));
+});
+stripsEl.addEventListener('dragend', () => {
+  dragId = null;
+  clearDrop();
+  stripsEl.querySelectorAll('.dragging').forEach((el) => el.classList.remove('dragging'));
+});
+// Keyboard: Alt+Left/Right moves the selected strip.
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || !selectedCam || !cams.has(selectedCam) || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+  e.preventDefault();
+  const order = orderedCams().map((c) => c.id);
+  const i = order.indexOf(selectedCam);
+  const j = clamp(i + (e.key === 'ArrowLeft' ? -1 : 1), 0, order.length - 1);
+  if (i === j) return;
+  order.splice(i, 1);
+  order.splice(j, 0, selectedCam);
+  saveOrder(order);
+});
+
+// ---------- scopes (waveform + vectorscope beside a strip) ----------
+// Computed in this browser from the strip's preview, a few times a second. Optional:
+// the SCOPE button on a preview opens them; nothing runs while none are open.
+const SCOPE = { w: 160, h: 90, wfmW: 200, wfmH: 100, vec: 120 };
+const scopeSample = document.createElement('canvas');
+scopeSample.width = SCOPE.w; scopeSample.height = SCOPE.h;
+const scopeCtx = scopeSample.getContext('2d', { willReadFrequently: true });
+let scopeTimer = null;
+
+function setScope(id, on) {
+  on ? scopesOn.add(id) : scopesOn.delete(id);
+  localStorage.setItem('scopes', JSON.stringify([...scopesOn]));
+  const strip = document.querySelector(`.strip[data-id="${id}"]`);
+  document.querySelector(`.scopes[data-for="${id}"]`)?.remove();
+  const panel = cams.has(id) ? scopePanel(cams.get(id)) : null;
+  if (strip && panel) strip.after(panel);
+  strip?.querySelector('.scope-btn')?.classList.toggle('on', on);
+}
+
+function scopePanel(cam) {
+  if (!scopesOn.has(cam.id) || !video.enabled) return null;
+  const wfm = $('canvas', { class: 'wfm', width: SCOPE.wfmW, height: SCOPE.wfmH });
+  const vec = $('canvas', { class: 'vec', width: SCOPE.vec, height: SCOPE.vec });
+  const panel = $('aside', { class: 'scopes', 'data-for': cam.id },
+    $('div', { class: 'scopes-head' },
+      $('span', { class: 'lbl' }, 'SCOPES'), $('span', { class: 'scopes-cam' }, cam.name),
+      $('button', { class: 'x', title: 'Close scopes', onclick: () => setScope(cam.id, false) }, '×')),
+    $('div', { class: 'lbl scope-title' }, 'WAVEFORM (LUMA)'), wfm,
+    $('div', { class: 'lbl scope-title' }, 'VECTORSCOPE'), vec,
+    $('div', { class: 'dim scope-note' }, 'From the preview picture'));
+  if (!scopeTimer) scopeTimer = setInterval(drawScopes, 200);
+  return panel;
+}
+
+function drawScopes() {
+  const panels = document.querySelectorAll('.scopes');
+  if (!panels.length) { clearInterval(scopeTimer); scopeTimer = null; return; }
+  if (document.hidden) return;
+  for (const panel of panels) {
+    // Look the preview up each time: strips are redrawn often.
+    const src = document.querySelector(`.strip[data-id="${panel.dataset.for}"] .preview video`);
+    const note = panel.querySelector('.scope-note');
+    if (!src || src.readyState < 2 || !src.videoWidth) { note.textContent = 'No picture: pick a preview source'; continue; }
+    try {
+      scopeCtx.drawImage(src, 0, 0, SCOPE.w, SCOPE.h);
+      const px = scopeCtx.getImageData(0, 0, SCOPE.w, SCOPE.h).data;
+      paintWaveform(panel.querySelector('.wfm'), waveform(px, SCOPE.w, SCOPE.h, SCOPE.wfmW, SCOPE.wfmH));
+      paintVector(panel.querySelector('.vec'), vectorscope(px, SCOPE.w, SCOPE.h, SCOPE.vec));
+      note.textContent = 'From the preview picture';
+    } catch (e) {
+      note.textContent = `Scope unavailable: ${e.message}`;
+    }
+  }
+}
+
+// Hit counts -> brightness. Log scale so faint detail still shows.
+function paintBins(ctx, bins, w, h, [r, g, b]) {
+  const img = ctx.createImageData(w, h);
+  let max = 1;
+  for (const v of bins) if (v > max) max = v;
+  const scale = 255 / Math.log1p(max);
+  for (let i = 0; i < bins.length; i++) {
+    const a = bins[i] ? Math.min(255, 60 + Math.log1p(bins[i]) * scale) : 0;
+    img.data[i * 4] = r; img.data[i * 4 + 1] = g; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = a;
+  }
+  ctx.clearRect(0, 0, w, h);
+  ctx.putImageData(img, 0, 0);
+}
+
+function paintWaveform(canvas, bins) {
+  const ctx = canvas.getContext('2d');
+  const { wfmW: w, wfmH: h } = SCOPE;
+  paintBins(ctx, bins, w, h, [150, 230, 170]);
+  ctx.strokeStyle = 'rgba(244,243,240,.18)';
+  ctx.fillStyle = 'rgba(244,243,240,.45)';
+  ctx.font = '8px ui-monospace, monospace';
+  ctx.lineWidth = 1;
+  for (const pct of [0, 25, 50, 75, 100]) {
+    const y = Math.round((1 - pct / 100) * (h - 1)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    if (pct) ctx.fillText(String(pct), 2, y + (pct === 100 ? 8 : -2));
+  }
+}
+
+function paintVector(canvas, bins) {
+  const ctx = canvas.getContext('2d');
+  const n = SCOPE.vec, c = n / 2;
+  paintBins(ctx, bins, n, n, [244, 243, 240]);
+  ctx.strokeStyle = 'rgba(244,243,240,.2)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(c, c, c - 1, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(c, 2); ctx.lineTo(c, n - 2); ctx.moveTo(2, c); ctx.lineTo(n - 2, c); ctx.stroke();
+  // Skin-tone line (about 123° on a vectorscope).
+  ctx.strokeStyle = 'rgba(255,162,109,.35)';
+  ctx.beginPath(); ctx.moveTo(c, c); ctx.lineTo(c - Math.cos(Math.PI * 0.317) * (c - 2), c - Math.sin(Math.PI * 0.317) * (c - 2)); ctx.stroke();
+  ctx.fillStyle = 'rgba(244,243,240,.5)';
+  ctx.strokeStyle = 'rgba(244,243,240,.4)';
+  ctx.font = '8px ui-monospace, monospace';
+  for (const t of vectorTargets(n)) {
+    ctx.strokeRect(t.x - 3, t.y - 3, 6, 6);
+    ctx.fillText(t.label, t.x + 4, t.y - 3);
+  }
+}
 
 function rerenderStrip(id) {
   const old = document.querySelector(`.strip[data-id="${id}"]`);
@@ -743,12 +1031,13 @@ function updateValues(id, delta) {
   if (!strip) return;
   // Record/bars/tally changed, or a lens control appeared -> redraw the strip
   // (unless the user is dragging one of its controls).
-  const STATUS = ['/transports/0/record', '/camera/colorBars', '/camera/tallyStatus'];
+  const STATUS = ['/transports/0/record', '/camera/colorBars', '/camera/tallyStatus', '/camera/menu'];
   const LENS = ['/lens/iris', '/lens/focus', '/lens/zoom'];
   const redraw = Object.keys(delta).some((p) =>
     STATUS.includes(p) || /^\/monitoring\/\w+\/displayLUT$|^\/presets/.test(p)
     || (LENS.includes(p) && delta[p]?.normalised != null && !strip.querySelector(`[data-path="${p}"]`)));
   if (redraw && ![...busy].some((k) => k.startsWith(id + '|'))) return rerenderStrip(id);
+  if (Object.keys(delta).some((p) => STATUS_PATHS.includes(p))) refreshStatus(id);
   for (const path of Object.keys(delta)) {
     for (const el of strip.querySelectorAll(`[data-path="${path}"]`)) {
       const c = el._ctl;
@@ -797,6 +1086,8 @@ function applyList(list) {
       // preview <video> alive; treating it like a status delta would rebuild the strip.
       const strip = document.querySelector(`.strip[data-id="${c.id}"]`);
       if (!strip) continue;
+      if (!!c.state?.['/camera/menu']?.open !== !!prev.state?.['/camera/menu']?.open) { rerenderStrip(c.id); continue; }
+      refreshStatus(c.id);
       for (const path of Object.keys(c.state || {})) {
         for (const el of strip.querySelectorAll(`[data-path="${path}"]`)) {
           const ctl = el._ctl;
@@ -997,9 +1288,11 @@ function ptzStripEl(cam) {
 
   return $('section', { class: `strip ptz ${tally !== 'None' ? tally : ''}${selectedCam === cam.id ? ' selected' : ''}`, 'data-id': cam.id },
     stripHead(cam, number, tally, product),
+    statusRow(cam),
 
     previewEl(cam),
     atemRow(cam),
+    menuPad(cam),
 
     // Pan/tilt joystick + zoom rocker
     $('div', { class: 'panel ptz-drive' },
@@ -1071,9 +1364,11 @@ function redStripEl(cam) {
 
   return $('section', { class: `strip red ${tally !== 'None' ? tally : ''}${selectedCam === cam.id ? ' selected' : ''}`, 'data-id': cam.id },
     stripHead(cam, number, tally, product),
+    statusRow(cam),
 
     previewEl(cam),
     atemRow(cam),
+    menuPad(cam),
 
     // Record status: timecode and clip length, lit while recording
     $('div', { class: `panel red-rec ${rec ? 'on' : ''}` },
@@ -1428,7 +1723,7 @@ document.addEventListener('click', (e) => {
   if (!midi.learn?.src) return;
   const strip = e.target.closest('.strip');
   const ctlEl = e.target.closest('[data-path][data-key]');
-  const btn = e.target.closest('button.key, .atem-row button, .stepper button');
+  const btn = e.target.closest('button.key, .atem-row button, .stepper button:not(.sl)');
   if (!strip || (!ctlEl && !btn)) return;
   e.preventDefault(); e.stopPropagation();
   const camId = strip.dataset.id;
