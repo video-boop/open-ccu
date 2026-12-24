@@ -149,7 +149,7 @@ function createWindow() {
     useContentSize: true,
     minWidth: 1100,
     minHeight: 700,
-    backgroundColor: '#191b1d',
+    backgroundColor: '#141618',
     title: 'Open CCU',
     icon: existsSync(ICON) ? ICON : undefined,
     autoHideMenuBar: false,
@@ -158,6 +158,12 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+  // Links that leave the panel (the licence link in the footer) open in the
+  // system browser instead of a second, bare app window.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
   });
   mainWindow.loadURL(runtime.localUrl);
   mainWindow.on('closed', () => { mainWindow = null; });
