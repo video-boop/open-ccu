@@ -240,7 +240,7 @@ function deviceBadge(id) {
   if (!id) return null;
   const s = lutState.status[id];
   if (!s) return $('span', { class: 'dim' }, '…');
-  if (!s.online) return $('span', { class: 'lut-err', title: s.error }, '⚠ offline');
+  if (!s.online) return $('span', { class: 'lut-err', title: s.error }, icon('warn'), 'offline');
   return $('span', { class: 'dim', title: 'What the device reports' }, `${s.enabled ? 'ON' : 'off'}${s.lut ? ` · ${s.lut}` : ''}`);
 }
 const putLut = (url, body) => api('PUT', url, body).catch((e) => alert(`LUT device: ${e.message}`));
@@ -278,7 +278,7 @@ function renderLutPanel() {
       $('div', { class: 'lbl' }, 'LUT DEVICES'),
       ...lutState.devices.map((d) => $('div', { class: 'lut-row' },
         $('span', { class: 'lut-cam' }, d.name), $('span', { class: 'dim' }, `${lutState.types[d.type] || d.type} · ${d.host}`), deviceBadge(d.id),
-        $('button', { class: 'x', title: 'Remove device', onclick: () => confirm(`Remove ${d.name}?`) && api('DELETE', `/api/lut/devices/${d.id}`) }, '×'))),
+        $('button', { class: 'x', title: 'Remove device', onclick: () => confirm(`Remove ${d.name}?`) && api('DELETE', `/api/lut/devices/${d.id}`) }, icon('x')))),
       $('form', { class: 'lut-row', onsubmit: (e) => {
         e.preventDefault();
         const f = Object.fromEntries(new FormData(e.target));
@@ -291,9 +291,13 @@ function renderLutPanel() {
 }
 
 async function refreshLuts(state) {
+  const layers = () => JSON.stringify([lutState.global, lutState.cameras]);
+  const before = layers();
   lutState = state || await api('GET', '/api/lut');
   renderLutPanel();
-  renderAll(); // previews pick up the new layers
+  // The server re-sends LUT state every 15 s. Rebuild the strips only when a preview
+  // layer really changed, so previews don't blink and a control being dragged isn't dropped.
+  if (layers() !== before) renderAll(); // previews pick up the new layers
 }
 document.getElementById('lut-btn').addEventListener('click', () => {
   const panel = document.getElementById('lut-panel');
@@ -381,7 +385,7 @@ function lookPanel(cam) {
         name = name.trim().replace(/\.cset$/i, '') + '.cset';
         api('POST', presetUrl(name, 'save')).catch((err) => alert(err.message));
       } }),
-      key('→LIB', { title: 'Copy the selected camera preset into the Open CCU look library', onclick: () => {
+      key([icon('arrow'), 'LIB'], { title: 'Copy the selected camera preset into the Open CCU look library', onclick: () => {
         const name = sel.value || active;
         if (!name || name === 'default') return alert('Pick a camera preset first.');
         api('POST', presetUrl(name, 'capture')).then(() => alert(`"${name}" added to the look library.`)).catch((err) => alert(err.message));
@@ -435,6 +439,23 @@ const svg = (tag, attrs = {}) => {
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
   return el;
 };
+// 14px stroke icons. Drawn as SVG so nothing depends on the OS symbol or emoji font.
+const ICONS = {
+  x: 'M3.5 3.5l7 7M10.5 3.5l-7 7',
+  left: 'M8.5 3.5L5 7l3.5 3.5',
+  right: 'M5.5 3.5L9 7l-3.5 3.5',
+  arrow: 'M2.5 7h9M8 3.5L11.5 7 8 10.5',
+  warn: 'M7 2.2l5.4 9.4H1.6zM7 6v2.6M7 10.2v.1',
+  up: 'M3.5 8.5L7 5l3.5 3.5',
+  down: 'M3.5 5.5L7 9l3.5-3.5',
+  sync: 'M2.5 5h8M8.5 3l2 2-2 2M11.5 9h-8M5.5 7l-2 2 2 2',
+  lock: 'M4 6.5h6a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1zM5 6.5V5a2 2 0 0 1 4 0v1.5',
+};
+const icon = (name) => {
+  const s = svg('svg', { viewBox: '0 0 14 14', class: `ic ic-${name}`, 'aria-hidden': 'true' });
+  s.append(svg('path', { d: ICONS[name] }));
+  return s;
+};
 const valueOf = (cam, c) => cam.state[c.path]?.[c.key];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const fmtNum = (c, v) => (v == null ? '—' : c.fmt ? c.fmt(v) : Math.abs(v) < 10 ? v.toFixed(2) : String(Math.round(v)));
@@ -484,16 +505,6 @@ const settingName = (c) => (c.path.startsWith('/colorCorrection/') && c.label.le
   ? `${c.path.split('/').pop()} ${c.label}` : c.label);
 const lockKey = (camId, c) => `${camId}|${settingId(c.path, c.key)}`;
 
-function icon(kind) {
-  const s = svg('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
-  if (kind === 'sync') {
-    s.append(svg('path', { d: 'M2 4h7M7 2l2 2-2 2M10 8H3M5 6 3 8l2 2' }));
-  } else {
-    s.append(svg('rect', { x: 2.5, y: 5.5, width: 7, height: 5, rx: 1 }), svg('path', { d: 'M4 5.5V4a2 2 0 0 1 4 0v1.5' }));
-  }
-  return s;
-}
-
 function syncSetting(strip, c, btn) {
   const cam = cams.get(strip.id) || strip; // the strip may have been drawn from an older snapshot
   const v = valueOf(cam, c);
@@ -534,7 +545,7 @@ function syncLock(cam, c, el) {
 
 // Rotary knob: 270° sweep, coloured arc from the default (or minimum) to the value.
 function knob(cam, c) {
-  const R = 19, CX = 24, CY = 24, A0 = 135, SWEEP = 270;
+  const R = 19.5, CX = 24, CY = 24, A0 = 135, SWEEP = 270;
   const pt = (deg, r = R) => [CX + r * Math.cos((deg * Math.PI) / 180), CY + r * Math.sin((deg * Math.PI) / 180)];
   const arcPath = (a, b) => {
     const [x1, y1] = pt(a), [x2, y2] = pt(b);
@@ -544,7 +555,7 @@ function knob(cam, c) {
   const s = svg('svg', { viewBox: '0 0 48 48', class: 'knob-svg' });
   s.append(svg('path', { d: arcPath(A0, A0 + SWEEP), class: 'track' }));
   const arc = svg('path', { class: `arc ${c.cls || ''}` });
-  const cap = svg('circle', { cx: CX, cy: CY, r: 13, class: 'cap' });
+  const cap = svg('circle', { cx: CX, cy: CY, r: 13, class: 'cap', fill: 'url(#knob-cap)' });
   const tick = svg('line', { class: 'tick' });
   s.append(arc, cap, tick);
   const readout = $('output', {}, '—');
@@ -617,9 +628,9 @@ function stepper(cam, c) {
   };
   const el = $('div', { class: 'stepper', 'data-path': c.path, 'data-key': c.key },
     $('span', { class: 'lbl' }, c.label),
-    $('button', { class: 'key sm', title: `${c.label} down`, onclick: () => step(-1) }, '◀'),
+    $('button', { class: 'key sm', title: `${c.label} down`, onclick: () => step(-1) }, icon('left')),
     lcd,
-    $('button', { class: 'key sm', title: `${c.label} up`, onclick: () => step(1) }, '▶'));
+    $('button', { class: 'key sm', title: `${c.label} up`, onclick: () => step(1) }, icon('right')));
   el._ctl = c;
   el._set = (v) => { el._value = v; lcd.textContent = fmtNum(c, v); };
   el._set(valueOf(cam, c));
@@ -630,7 +641,7 @@ function stepper(cam, c) {
 
 // Lit push button (REC, BARS, LINK…).
 const key = (label, { cls = '', on = false, title, onclick, disabled } = {}) =>
-  $('button', { class: `key ${cls} ${on ? 'on' : ''}`, title, onclick, disabled }, label);
+  $('button', { class: `key ${cls} ${on ? 'on' : ''}`, title, onclick, disabled }, ...[label].flat());
 
 // ---------- ATEM ----------
 let atem = { connected: false, inputs: [], program: [], preview: [], tally: {} };
@@ -664,7 +675,7 @@ function stripHead(cam, number, tally, product) {
       $('div', { class: 'sub' }, [product, cam.note].filter(Boolean).join(' · ') || cam.host)),
     tallyBadge(tally),
     $('span', { class: `led ${cam.connected ? 'on' : 'off'}`, title: cam.connected ? 'Connected' : 'Not connected' }),
-    $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, '×'));
+    $('button', { class: 'x', title: 'Remove camera', onclick: () => confirm(`Remove ${cam.name}?`) && api('DELETE', `/api/cameras/${cam.id}`) }, icon('x')));
 }
 
 // ---------- status readouts and the camera's own menu ----------
@@ -678,7 +689,7 @@ function statusRow(cam) {
     $('span', { class: 'lbl' }, label), $('span', { class: 'st-v' }, r.text));
   const menu = cam.menu || { supported: false, reason: 'This camera type has no remote menu' };
   const open = !!cam.state['/camera/menu']?.open;
-  const btn = key(open ? 'MENU ✕' : 'MENU', {
+  const btn = key(open ? ['MENU', icon('x')] : 'MENU', {
     cls: 'menu-key link', on: open, disabled: !menu.supported || !cam.connected,
     title: menu.supported ? (open ? 'Close the camera\'s on-screen menu' : 'Open the camera\'s on-screen menu (it shows on the camera\'s video output)') : `Camera menu unavailable: ${menu.reason}`,
     onclick: () => {
@@ -702,9 +713,9 @@ function menuPad(cam) {
   return $('div', { class: 'panel menu-pad' },
     $('div', { class: 'lbl preset-title' }, 'CAMERA MENU'),
     $('div', { class: 'pad' },
-      $('i'), k('▲', 'up', 'Menu up'), $('i'),
-      k('◀', 'left', 'Menu left'), k('OK', 'enter', 'Menu enter'), k('▶', 'right', 'Menu right'),
-      $('i'), k('▼', 'down', 'Menu down'), $('i')),
+      $('i'), k(icon('up'), 'up', 'Menu up'), $('i'),
+      k(icon('left'), 'left', 'Menu left'), k('OK', 'enter', 'Menu enter'), k(icon('right'), 'right', 'Menu right'),
+      $('i'), k(icon('down'), 'down', 'Menu down'), $('i')),
     key('CLOSE MENU', { cls: 'wide', title: 'Close the camera\'s on-screen menu', onclick: () => cameraMenu(cam, 'close') }));
 }
 
@@ -941,7 +952,7 @@ function scopePanel(cam) {
   const panel = $('aside', { class: 'scopes', 'data-for': cam.id },
     $('div', { class: 'scopes-head' },
       $('span', { class: 'lbl' }, 'SCOPES'), $('span', { class: 'scopes-cam' }, cam.name),
-      $('button', { class: 'x', title: 'Close scopes', onclick: () => setScope(cam.id, false) }, '×')),
+      $('button', { class: 'x', title: 'Close scopes', onclick: () => setScope(cam.id, false) }, icon('x'))),
     $('div', { class: 'lbl scope-title' }, 'WAVEFORM (LUMA)'), wfm,
     $('div', { class: 'lbl scope-title' }, 'VECTORSCOPE'), vec,
     $('div', { class: 'dim scope-note' }, 'From the preview picture'));
@@ -990,7 +1001,7 @@ function paintWaveform(canvas, bins) {
   paintBins(ctx, bins, w, h, [150, 230, 170]);
   ctx.strokeStyle = 'rgba(244,243,240,.18)';
   ctx.fillStyle = 'rgba(244,243,240,.45)';
-  ctx.font = '8px ui-monospace, monospace';
+  ctx.font = '8px "Geist Mono", ui-monospace, monospace';
   ctx.lineWidth = 1;
   for (const pct of [0, 25, 50, 75, 100]) {
     const y = Math.round((1 - pct / 100) * (h - 1)) + 0.5;
@@ -1012,7 +1023,7 @@ function paintVector(canvas, bins) {
   ctx.beginPath(); ctx.moveTo(c, c); ctx.lineTo(c - Math.cos(Math.PI * 0.317) * (c - 2), c - Math.sin(Math.PI * 0.317) * (c - 2)); ctx.stroke();
   ctx.fillStyle = 'rgba(244,243,240,.5)';
   ctx.strokeStyle = 'rgba(244,243,240,.4)';
-  ctx.font = '8px ui-monospace, monospace';
+  ctx.font = '8px "Geist Mono", ui-monospace, monospace';
   for (const t of vectorTargets(n)) {
     ctx.strokeRect(t.x - 3, t.y - 3, 6, 6);
     ctx.fillText(t.label, t.x + 4, t.y - 3);
@@ -1372,7 +1383,7 @@ function redStripEl(cam) {
 
     // Record status: timecode and clip length, lit while recording
     $('div', { class: `panel red-rec ${rec ? 'on' : ''}` },
-      $('div', { class: 'lbl' }, rec ? '● RECORDING' : 'STANDBY'),
+      $('div', { class: 'lbl' }, rec ? $('i', { class: 'rec-dot' }) : null, rec ? 'RECORDING' : 'STANDBY'),
       info('TIMECODE', '/red/timecode'),
       $('div', { class: 'red-meta' }, info('CLIP', '/red/clipDuration'), info('FPS', '/red/fps'), info('FORMAT', '/red/format'))),
 
@@ -1635,7 +1646,7 @@ function renderPanelsPanel() {
         return $('div', { class: 'surf-card' },
           row($('span', { class: `dot ${st.connected ? 'on' : ''}` }), $('span', { class: 'lut-cam' }, s.host),
             $('span', { class: 'dim' }, [st.model, st.connected ? `selected CAM ${st.selected}` : 'not connected', st.error].filter(Boolean).join(' · ')),
-            $('button', { class: 'x', title: 'Remove panel', onclick: () => confirm(`Remove ${s.host}?`) && putSurf({ skaarhoj: surf.skaarhoj.filter((_, j) => j !== i) }) }, '×')),
+            $('button', { class: 'x', title: 'Remove panel', onclick: () => confirm(`Remove ${s.host}?`) && putSurf({ skaarhoj: surf.skaarhoj.filter((_, j) => j !== i) }) }, icon('x'))),
           ta,
           row(
             $('button', { onclick: () => {
@@ -1656,7 +1667,7 @@ function renderPanelsPanel() {
     $('div', { class: 'lut-section' },
       $('div', { class: 'lbl' }, 'TALLY OUT (TSL 3.1 UDP): CYANVIEW, MULTIVIEWERS, UMD'),
       ...surf.tsl.map((t, i) => row($('span', { class: 'lut-cam' }, t.host), $('span', { class: 'dim' }, `${t.profile} · address = ${t.addressBy === 'atem' ? 'ATEM input' : 'camera number'}`),
-        $('button', { class: 'x', onclick: () => putSurf({ tsl: surf.tsl.filter((_, j) => j !== i) }) }, '×'))),
+        $('button', { class: 'x', title: 'Remove tally target', onclick: () => putSurf({ tsl: surf.tsl.filter((_, j) => j !== i) }) }, icon('x')))),
       $('form', { class: 'lut-row', onsubmit: (e) => {
         e.preventDefault();
         const f = Object.fromEntries(new FormData(e.target));
@@ -1675,8 +1686,8 @@ function renderPanelsPanel() {
         key(midi.learn ? 'MOVE A CONTROL…' : 'LEARN', { cls: 'rec', on: !!midi.learn, disabled: !midi.access, onclick: startLearn,
           title: 'Click, move a knob/fader/button on the MIDI device, then click the panel control it should drive' }),
         $('span', { class: 'dim' }, midi.access ? `${midi.inputs.join(', ') || 'no MIDI devices'} · ${Object.keys(midi.bindings).length} mapped` : 'X-Touch Mini, nanoKONTROL, any class-compliant MIDI controller (Chrome/Edge)')),
-      ...Object.entries(midi.bindings).map(([src, b]) => row($('span', { class: 'dim mono' }, src), $('span', {}, `→ ${cams.get(b.camId)?.name || '?'} · ${b.label}`),
-        $('button', { class: 'x', onclick: () => { delete midi.bindings[src]; saveMidi(); renderPanelsPanel(); } }, '×'))),
+      ...Object.entries(midi.bindings).map(([src, b]) => row($('span', { class: 'dim mono' }, src), $('span', { class: 'map-to' }, icon('arrow'), `${cams.get(b.camId)?.name || '?'} · ${b.label}`),
+        $('button', { class: 'x', title: 'Remove MIDI mapping', onclick: () => { delete midi.bindings[src]; saveMidi(); renderPanelsPanel(); } }, icon('x')))),
       $('div', { class: 'lbl' }, 'GAMEPAD / JOYSTICK PTZ (THIS BROWSER)'),
       row(
         $('select', { onchange: (e) => { pad.camId = e.target.value; localStorage.setItem('padCam', pad.camId); } },
