@@ -39,6 +39,8 @@ const RED = 12517376, GREEN = 48896; // tally colours as RCP2 integers
 const ISOS = [100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1280, 1600, 2000, 2560, 3200, 4000, 5120, 6400, 8000, 10240, 12800, 16000, 20480, 25600];
 
 export class RedCamera extends EventEmitter {
+  static MENU = { supported: false, reason: 'RED RCP2 does not expose the camera menu to remote panels' };
+
   constructor({ id, name, host }) {
     super();
     Object.assign(this, { id, name, host, type: 'red', connected: false, error: null });

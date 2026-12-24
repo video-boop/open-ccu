@@ -66,6 +66,14 @@ export const shutterDirect = (pos) => cmd(0x01, 0x04, 0x4a, 0, 0, (pos >> 4) & 1
 export const tally = (on) => cmd(0x01, 0x7e, 0x01, 0x0a, 0x00, on ? 0x02 : 0x03);
 export const power = (on) => cmd(0x01, 0x04, 0x00, on ? 0x02 : 0x03);
 
+// On-screen menu (Sony CAM_Menu; PTZOptics follows the Sony command set).
+// While the menu is shown, the camera uses pan/tilt drive commands as the cursor keys
+// and the "menu enter" command as OK. UNVERIFIED on hardware: try on a camera that is
+// not on air first.
+export const menu = (open) => cmd(0x01, 0x06, 0x06, open ? 0x02 : 0x03);
+export const menuEnter = () => cmd(0x01, 0x7e, 0x01, 0x02, 0x00, 0x01);
+export const WB_MODE_NAMES = Object.fromEntries(Object.entries(WB_MODE).map(([k, v]) => [v, k]));
+
 // Inquiries. Each returns a reply parser.
 export const INQ = {
   power: { bytes: Buffer.from([HEAD, 0x09, 0x04, 0x00, 0xff]), parse: (d) => ({ on: d[0] === 2 }) },

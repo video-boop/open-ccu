@@ -19,8 +19,8 @@ export const DEMO_CAMERAS = [
 ];
 
 const MOCKS = [
-  { start: () => startMockCam(8451, 'PYXIS 6K'), port: 8451, label: 'mockcam' },
-  { start: () => startMockCam(8452, 'Cinema Camera 6K'), port: 8452, label: 'mockcam' },
+  { start: () => startMockCam(8451, 'PYXIS 6K', { power: { source: 'AC' } }), port: 8451, label: 'mockcam' },
+  { start: () => startMockCam(8452, 'Cinema Camera 6K', { power: { source: 'Battery', batteries: [{ chargeRemainingPercent: 72 }] }, media: { deviceName: 'CFast1', volume: 'B002', remainingRecordTime: 1500, totalSpace: 128e9, remainingSpace: 22e9, clipCount: 41 } }), port: 8452, label: 'mockcam' },
   { start: () => startMockPtz(5691), port: 5691, label: 'mockptz' },
   { start: () => startMockPtz(5692), port: 5692, label: 'mockptz' },
   { start: () => startMockRed(9991), port: 9991, label: 'mockred' },

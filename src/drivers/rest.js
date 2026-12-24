@@ -24,6 +24,8 @@ const CAPABILITIES = [
 ];
 
 export class RestCamera extends EventEmitter {
+  static MENU = { supported: false, reason: 'The Blackmagic camera REST API has no command to open or navigate the camera menu' };
+
   constructor({ id, name, host }) {
     super();
     this.id = id;

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, extname, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Registry } from './src/registry.js';
+import { Registry, menuSupport } from './src/registry.js';
 import { AtemLink } from './src/atem.js';
 import { createLibrary } from './src/library.js';
 import { createActions } from './src/actions.js';
@@ -33,6 +33,7 @@ const atem = new AtemLink();
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.txt': 'text/plain', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
 const SAFE_PATH = /^(\/[A-Za-z0-9_]+)+$/;
+const MENU_PATH = /^\/camera\/menu(\/|$)/; // a camera's own on-screen menu: one camera at a time
 const clients = new Set();
 let demoServers = [];
 let stopping = false;
@@ -102,6 +103,10 @@ async function control(id, method, path, body) {
   const cam = registry.cameras.get(id);
   if (!cam) throw Object.assign(new Error('No such camera'), { status: 404 });
   if (!SAFE_PATH.test(path)) throw Object.assign(new Error('Bad path'), { status: 400 });
+  if (MENU_PATH.test(path)) {
+    const menu = menuSupport(cam);
+    if (!menu.supported) throw Object.assign(new Error(menu.reason), { status: 501 });
+  }
   return cam.request(method, path, body);
 }
 
@@ -146,6 +151,7 @@ const server = createServer(async (req, res) => {
     // /api/group/control/<path>  body: { ids: [...], body: {...} } -> same command to many cameras
     m = p.match(/^\/api\/group\/control(\/.*)$/);
     if (m && (req.method === 'PUT' || req.method === 'POST')) {
+      if (MENU_PATH.test(m[1])) return send(res, 400, { error: 'Camera menus are driven one camera at a time' });
       const { ids = [], body } = (await readBody(req)) || {};
       const results = await Promise.allSettled(ids.map((id) => control(id, req.method, m[1], body)));
       return send(res, 200, results.map((r, i) => ({ id: ids[i], ok: r.status === 'fulfilled', error: r.reason?.message })));

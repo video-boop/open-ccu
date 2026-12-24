@@ -13,9 +13,13 @@ const FLAVORS = {
   'visca-sony': { port: 52381, transport: 'sony', product: 'Sony PTZ (VISCA over IP)' },
 };
 const TIMEOUT = 1500;
+// Menu cursor moves are short, slow pan/tilt pulses (the camera treats them as arrow keys).
+const MENU_KEYS = { up: [0, 0.05], down: [0, -0.05], left: [-0.05, 0], right: [0.05, 0] };
 const POLL_MS = 2000;
 
 export class ViscaCamera extends EventEmitter {
+  static MENU = { supported: true, reason: 'VISCA on-screen menu (Sony CAM_Menu command set)' };
+
   constructor({ id, name, host }, type = 'visca') {
     super();
     const flavor = FLAVORS[type];
@@ -144,10 +148,13 @@ export class ViscaCamera extends EventEmitter {
       const pw = V.INQ.power.parse(await this.send(V.INQ.power.bytes));
       const z = V.INQ.zoom.parse(await this.send(V.INQ.zoom.bytes));
       const f = V.INQ.focusMode.parse(await this.send(V.INQ.focusMode.bytes));
+      // White balance mode feeds the strip's colour status. Some models refuse it; that is fine.
+      const wb = await this.send(V.INQ.wbMode.bytes).then((d) => V.INQ.wbMode.parse(d), () => null);
       this.apply({
         '/ptz/power': { on: pw.on },
         '/lens/zoom': { normalised: Math.min(1, z.position / this.zoomMax) },
         '/lens/focus/auto': { enabled: f.auto },
+        ...(wb ? { '/video/whiteBalance/mode': { mode: V.WB_MODE_NAMES[wb.mode] ?? `mode ${wb.mode}` } } : {}),
       });
     } catch (e) {
       if (!this.connected) this.setError(`No reply from ${this.addr}:${this.port}`);
@@ -205,6 +212,23 @@ export class ViscaCamera extends EventEmitter {
         await this.send(V.wbMode('onePush'));
         await this.send(V.wbOnePushTrigger());
         return null;
+      case '/camera/menu': {
+        // Open, close and drive the camera's own on-screen menu.
+        const action = String(body.action || '');
+        const open = !!this.state['/camera/menu']?.open;
+        if (action === 'open' || action === 'close') {
+          await this.send(V.menu(action === 'open'));
+          this.apply({ '/camera/menu': { open: action === 'open' } });
+          return null;
+        }
+        if (!(action in MENU_KEYS) && action !== 'enter') throw Object.assign(new Error('Unknown menu action'), { status: 400 });
+        // Cursor keys are pan/tilt commands: without the menu up they would move the camera.
+        if (!open) throw Object.assign(new Error('Open the camera menu first'), { status: 409 });
+        if (action === 'enter') return this.send(V.menuEnter()).then(() => null);
+        await this.send(V.panTilt(...MENU_KEYS[action]), { coalesce: 'pt' });
+        await this.send(V.panTiltStop(), { coalesce: 'pt' });
+        return null;
+      }
       case '/camera/tallyStatus':
         await this.send(V.tally(body.status === 'Program'));
         this.apply({ '/camera/tallyStatus': { status: body.status } });

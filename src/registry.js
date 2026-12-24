@@ -15,6 +15,9 @@ const DRIVERS = {
   'visca-sony': class extends ViscaCamera { constructor(o) { super(o, 'visca-sony'); } },
 };
 
+// Whether the panel can open this camera's own on-screen menu, and why not.
+export const menuSupport = (cam) => cam.constructor.MENU || { supported: false, reason: 'This camera type has no remote menu' };
+
 export class Registry extends EventEmitter {
   constructor(file, { load = true } = {}) {
     super();
@@ -74,7 +77,9 @@ export class Registry extends EventEmitter {
     try { writeFileSync(this.file, JSON.stringify(list, null, 2)); } catch { /* hosted filesystem may be read-only */ }
   }
 
-  describe(cam) { return { ...cam.toJSON(), name: cam.name, atemInput: cam.atemInput ?? null, virtual: !!cam.virtual }; }
+  describe(cam) {
+    return { ...cam.toJSON(), name: cam.name, atemInput: cam.atemInput ?? null, virtual: !!cam.virtual, menu: menuSupport(cam) };
+  }
 
   list() { return [...this.cameras.values()].map((c) => this.describe(c)); }
 
