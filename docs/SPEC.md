@@ -109,7 +109,8 @@ Status: ✅ built · 🧪 built, not yet tested on hardware · 🔜 next · 📋
 | NDI preview (PTZOptics, BirdDog, Canon, Panasonic) through a small NDI-to-browser bridge | 📋 |
 | RTSP/SRT preview for PTZ cameras | 📋 |
 | Viewing LUTs (.cube) on previews, in the browser (WebGL2) | ✅ tested with a stand-in video feed |
-| False color, zebras, waveform and vectorscope overlays on previews | 📋 |
+| Waveform, RGB parade and vectorscope from the preview picture, linked to it, with a reference camera overlay | ✅ tested with simulated video; needs real cameras |
+| False color and zebra overlays on previews | 📋 |
 
 ### 4.4 Operation
 | Feature | Status |

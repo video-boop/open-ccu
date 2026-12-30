@@ -75,6 +75,9 @@
         <input type="file" id="lib-import" accept=".cset,.cube" multiple hidden>
       </label>
     </div>
+    <div class="tool-group">
+      <button id="scopes-btn" class="tool" type="button" aria-pressed="false" title="Large waveform, RGB parade and vectorscope for the selected camera, beside the strips">Scopes</button>
+    </div>
     <div class="tool-group copy-group">
       <label class="tool-field">Copy shading from
         <select id="copy-src"></select>
@@ -86,7 +89,11 @@
   <section id="lut-panel" class="lut-panel" hidden></section>
   <section id="panels-panel" class="lut-panel" hidden></section>
   <section id="multiview" hidden><video muted autoplay playsinline></video></section>
-  <main id="strips"><p class="empty">No cameras yet. Add one above.</p></main>
+  <!-- Scopes view and strips. Without the scopes view this wrapper has no box of its own. -->
+  <div class="workspace">
+    <section id="scope-view" class="scope-view" aria-label="Scopes" hidden></section>
+    <main id="strips"><p class="empty">No cameras yet. Add one above.</p></main>
+  </div>
 
   <footer class="site-foot">
     <span>Open CCU · ProductionSuite</span>
