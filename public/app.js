@@ -1,5 +1,7 @@
 import { parseCube, attachLut } from './lut.js';
 import { statusReadouts, settingId, syncTargets, commandTargets, orderIds, moveId, waveform, vectorscope, vectorTargets } from './rcp.js';
+import { tracePixels } from './scopes.js';
+import { createScopeView } from './scopeview.js';
 // Open CCU panel. Each camera is drawn as a remote control panel (RCP) strip.
 // Every control maps to one camera API path and one field of its JSON body.
 const cams = new Map();        // id -> camera JSON from the server
@@ -729,6 +731,7 @@ let selectedCam = null;
 function markSelected(id) {
   selectedCam = id;
   for (const strip of document.querySelectorAll('.strip')) strip.classList.toggle('selected', strip.dataset.id === id);
+  scopeView.refresh();
 }
 
 function paintTally() {
@@ -748,6 +751,7 @@ function paintTally() {
     strip.querySelector('button.pvw')?.classList.toggle('live', atem.preview.includes(cam.atemInput));
     strip.querySelector('button.pgm')?.classList.toggle('live', atem.program.includes(cam.atemInput));
   }
+  scopeView.refresh();
 }
 
 function paintBridge(connected) {
@@ -856,6 +860,7 @@ function renderAll() {
   const src = document.getElementById('copy-src');
   src.replaceChildren(...[...cams.values()].map((c) => $('option', { value: c.id }, c.name)));
   if (selectedCam && cams.has(selectedCam)) markSelected(selectedCam);
+  scopeView.refresh();
 }
 
 document.getElementById('strips').addEventListener('pointerdown', (e) => {
@@ -955,7 +960,7 @@ function scopePanel(cam) {
       $('button', { class: 'x', title: 'Close scopes', onclick: () => setScope(cam.id, false) }, icon('x'))),
     $('div', { class: 'lbl scope-title' }, 'WAVEFORM (LUMA)'), wfm,
     $('div', { class: 'lbl scope-title' }, 'VECTORSCOPE'), vec,
-    $('div', { class: 'dim scope-note' }, 'From the preview picture'));
+    $('div', { class: 'dim scope-note' }, 'Preview picture, before LUT'));
   if (!scopeTimer) scopeTimer = setInterval(drawScopes, 200);
   return panel;
 }
@@ -974,7 +979,7 @@ function drawScopes() {
       const px = scopeCtx.getImageData(0, 0, SCOPE.w, SCOPE.h).data;
       paintWaveform(panel.querySelector('.wfm'), waveform(px, SCOPE.w, SCOPE.h, SCOPE.wfmW, SCOPE.wfmH));
       paintVector(panel.querySelector('.vec'), vectorscope(px, SCOPE.w, SCOPE.h, SCOPE.vec));
-      note.textContent = 'From the preview picture';
+      note.textContent = 'Preview picture, before LUT';
     } catch (e) {
       note.textContent = `Scope unavailable: ${e.message}`;
     }
@@ -982,15 +987,9 @@ function drawScopes() {
 }
 
 // Hit counts -> brightness. Log scale so faint detail still shows.
-function paintBins(ctx, bins, w, h, [r, g, b]) {
+function paintBins(ctx, bins, w, h, colour) {
   const img = ctx.createImageData(w, h);
-  let max = 1;
-  for (const v of bins) if (v > max) max = v;
-  const scale = 255 / Math.log1p(max);
-  for (let i = 0; i < bins.length; i++) {
-    const a = bins[i] ? Math.min(255, 60 + Math.log1p(bins[i]) * scale) : 0;
-    img.data[i * 4] = r; img.data[i * 4 + 1] = g; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = a;
-  }
+  tracePixels(bins, colour, img.data);
   ctx.clearRect(0, 0, w, h);
   ctx.putImageData(img, 0, 0);
 }
@@ -1030,6 +1029,21 @@ function paintVector(canvas, bins) {
   }
 }
 
+// ---------- scopes view (large scopes beside the strips) ----------
+const scopeView = createScopeView({
+  $, icon, video, enableVideo, openStream: getStream,
+  cameras: () => orderedCams(),
+  selected: () => selectedCam,
+  tally: tallyOf,
+  deviceOf: effectiveDevice,
+  // Picking a camera on the scopes selects its strip and brings it into view.
+  select: (id) => {
+    markSelected(id);
+    const strip = stripsEl.querySelector(`.strip[data-id="${id}"]`);
+    if (strip) stripsEl.scrollTo({ left: strip.offsetLeft - stripsEl.offsetLeft - 12, behavior: 'smooth' });
+  },
+});
+
 function rerenderStrip(id) {
   const old = document.querySelector(`.strip[data-id="${id}"]`);
   if (old && cams.has(id)) old.replaceWith(stripEl(cams.get(id)));
@@ -1047,6 +1061,7 @@ function updateValues(id, delta) {
   const redraw = Object.keys(delta).some((p) =>
     STATUS.includes(p) || /^\/monitoring\/\w+\/displayLUT$|^\/presets/.test(p)
     || (LENS.includes(p) && delta[p]?.normalised != null && !strip.querySelector(`[data-path="${p}"]`)));
+  scopeView.refresh();
   if (redraw && ![...busy].some((k) => k.startsWith(id + '|'))) return rerenderStrip(id);
   if (Object.keys(delta).some((p) => STATUS_PATHS.includes(p))) refreshStatus(id);
   for (const path of Object.keys(delta)) {

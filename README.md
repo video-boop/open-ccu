@@ -58,7 +58,12 @@ npm run desktop:dist   # both, when the build machine can produce them
 - **Per-setting Sync and Lock:** every knob, the iris lever and the ISO/shutter/WB/tint readouts have two small icons in their corners. Sync (⇄) copies just that one value to the other LINKed cameras. Lock (padlock) makes later changes to that one setting on this camera follow on the LINKed cameras. A camera that is itself LINKed already sends every change. Locks are kept in the browser.
 - **Status readouts:** battery, media (card and time left) and colour/matrix status under each strip header, or `n/a` (hover for the reason) where the camera does not report it. Blackmagic network: media from `/media/workingset`, battery/power from `/camera/power` when the model reports it, matrix from saturation/hue. Bluetooth: active card slot. RED: media remaining and applied LUT. PTZ: white balance mode.
 - **Remote camera menu:** MENU on the strip opens the camera's own on-screen menu with an arrow pad (VISCA PTZ cameras, Sony CAM_Menu commands; untested on hardware). Blackmagic (REST and Bluetooth) and RED RCP2 have no remote-menu command, so the key is disabled and its tooltip says why. Opening the menu on a camera that is live on program asks first.
-- **Scopes:** SCOPE on a preview opens a luma waveform and a vectorscope beside that strip, computed in the browser from the preview picture. Off by default; remembered per camera.
+- **Scopes view:** the **Scopes** button in the toolbar puts the selected camera's picture and large scopes beside the strips: luma waveform, RGB parade and vectorscope, together or one at a time. Off until you turn it on; remembered in the browser. The strips lay out as before when it is off.
+  - **Linked picture and scopes:** point at the picture to see where that spot sits on every scope, with its Y/R/G/B levels. Point at a scope to light up the matching pixels in the picture, or drag a box on it to pick a range (it stays until the next click).
+  - **Matching to a reference:** pick a reference camera, or press HOLD FRAME to freeze one. The reference is drawn in green and the current camera in magenta; where they agree the trace turns white.
+  - **Graticules:** 0 to 100 IRE on the waveform and parade, 75% colour-bar targets and the skin-tone line (123°) on the vectorscope.
+  - **What they measure:** the preview picture, before any LUT in Open CCU, up to ten times a second. Use them to match cameras to each other; they are not a calibrated measurement of the SDI signal. If a camera adds its display LUT to its USB output, the view says so.
+- **Strip scopes:** SCOPE on a preview opens a small luma waveform and vectorscope beside that strip, from the same preview picture. Off by default; remembered per camera.
 - **Arrange strips:** drag a strip by its header to reorder (or select it and press Alt+←/→). The order is remembered in the browser; camera numbers stay with their cameras.
 - **ATEM:** live program and preview including keyers. Tally is sent to the cameras' own tally lights. PVW and PGM per camera, plus CUT and AUTO.
 - **Video:** a preview from each camera's USB webcam output, and a large multiview (for example the ATEM's multiview over USB).
@@ -78,6 +83,10 @@ npm run desktop:dist   # both, when the build machine can produce them
 | Blackmagic RCP | PTZ (PTZOptics / VISCA) | RED (RCP2) | Paint: gamma page |
 |---|---|---|---|
 | ![Blackmagic strip](docs/images/strip-blackmagic.png) | ![PTZ strip](docs/images/strip-ptz.png) | ![RED strip](docs/images/strip-red.png) | ![Gamma paint page](docs/images/strip-paint-gamma.png) |
+
+**Scopes view:** shading one camera to match another (green is the reference, magenta the current camera).
+
+![Scopes view with a reference camera overlaid](docs/images/scopes/05-reference-overlay.png)
 
 **LUT routing:** a global/master LUT on an AJA ColorBox, plus per-camera LUTs. Previews show camera LUT → global LUT.
 

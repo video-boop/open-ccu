@@ -134,7 +134,7 @@ export function waveform(px, w, h, outW, outH) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
       const luma = (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255;
-      const col = Math.min(outW - 1, Math.floor((x / w) * outW));
+      const col = Math.min(outW - 1, Math.floor((x * outW) / w));
       const row = outH - 1 - Math.min(outH - 1, Math.floor(luma * outH));
       bins[row * outW + col]++;
     }
